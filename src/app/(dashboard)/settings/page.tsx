@@ -80,10 +80,14 @@ function SettingsContent() {
 
     setSaving(true);
     try {
+      const payload: Record<string, unknown> = { ...formData };
+      if (!payload.password) {
+        delete payload.password;
+      }
       const res = await fetch(`/api/routers/${routerId}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(formData),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
 

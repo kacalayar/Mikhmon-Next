@@ -1,5 +1,5 @@
 import { prisma } from "./prisma";
-import { encrypt, decrypt } from "./crypto";
+import { encrypt, decrypt, hashPassword } from "./crypto";
 import type { MikrotikRouter, RouterConfig } from "@/types";
 
 const isVercel =
@@ -11,18 +11,13 @@ const isVercel =
 const ENCRYPTED_PREFIX = "enc:";
 
 /**
- * Encrypt password for storage
+ * Encrypt password for storage. Fails loudly if AUTH_SECRET is missing.
  */
 function encryptPassword(password: string): string {
   if (password.startsWith(ENCRYPTED_PREFIX)) {
     return password; // Already encrypted
   }
-  try {
-    return ENCRYPTED_PREFIX + encrypt(password);
-  } catch (error) {
-    console.error("Failed to encrypt password:", error);
-    return password; // Fallback to plaintext if encryption fails
-  }
+  return ENCRYPTED_PREFIX + encrypt(password);
 }
 
 /**
@@ -77,54 +72,103 @@ function mapRouterFromFile(router: MikrotikRouter): MikrotikRouter {
   };
 }
 
-async function getRoutersFromFile(): Promise<MikrotikRouter[]> {
+async function readConfigFile(): Promise<RouterConfig> {
   const { promises: fs } = await import("fs");
   const path = await import("path");
   const CONFIG_PATH = path.join(process.cwd(), "data", "routers.json");
 
   try {
-    const dataDir = path.dirname(CONFIG_PATH);
-    try {
-      await fs.access(dataDir);
-    } catch {
-      await fs.mkdir(dataDir, { recursive: true });
-    }
-
     const data = await fs.readFile(CONFIG_PATH, "utf-8");
-    const config = JSON.parse(data) as RouterConfig;
-    return config.routers.map(mapRouterFromFile);
+    return JSON.parse(data) as RouterConfig;
   } catch {
     const defaultConfig: RouterConfig = {
-      admin: { username: "admin", password: "admin" },
+      admin: {
+        username: process.env.ADMIN_USERNAME || "admin",
+        password: process.env.ADMIN_PASSWORD || "admin",
+      },
       routers: [],
     };
     const dataDir = path.dirname(CONFIG_PATH);
-    try {
-      await fs.access(dataDir);
-    } catch {
-      await fs.mkdir(dataDir, { recursive: true });
-    }
+    await fs.mkdir(dataDir, { recursive: true });
     await fs.writeFile(CONFIG_PATH, JSON.stringify(defaultConfig, null, 2));
-    return [];
+    return defaultConfig;
   }
 }
 
-async function saveRouterToFile(routers: MikrotikRouter[]): Promise<void> {
+async function writeConfigFile(config: RouterConfig): Promise<void> {
   const { promises: fs } = await import("fs");
   const path = await import("path");
   const CONFIG_PATH = path.join(process.cwd(), "data", "routers.json");
+  await fs.mkdir(path.dirname(CONFIG_PATH), { recursive: true });
+  await fs.writeFile(CONFIG_PATH, JSON.stringify(config, null, 2));
+}
 
-  // Encrypt passwords before saving
+async function getRoutersFromFile(): Promise<MikrotikRouter[]> {
+  const config = await readConfigFile();
+  return config.routers.map(mapRouterFromFile);
+}
+
+async function saveRouterToFile(routers: MikrotikRouter[]): Promise<void> {
+  const existing = await readConfigFile();
   const encryptedRouters = routers.map((r) => ({
     ...r,
     password: encryptPassword(r.password),
   }));
 
-  const config: RouterConfig = {
-    admin: { username: "admin", password: "admin" },
+  await writeConfigFile({
+    admin: existing.admin,
     routers: encryptedRouters,
-  };
-  await fs.writeFile(CONFIG_PATH, JSON.stringify(config, null, 2));
+  });
+}
+
+export async function getAdminCredentials(): Promise<{
+  username: string;
+  password: string;
+}> {
+  if (isVercel) {
+    const row = await prisma.adminConfig.findFirst();
+    if (row) {
+      return { username: row.username, password: row.password };
+    }
+    return {
+      username: process.env.ADMIN_USERNAME || "admin",
+      password: process.env.ADMIN_PASSWORD || "admin",
+    };
+  }
+
+  const config = await readConfigFile();
+  return (
+    config.admin || {
+      username: process.env.ADMIN_USERNAME || "admin",
+      password: process.env.ADMIN_PASSWORD || "admin",
+    }
+  );
+}
+
+export async function updateAdminCredentials(
+  username: string,
+  password: string,
+): Promise<void> {
+  const hashedPassword = hashPassword(password);
+
+  if (isVercel) {
+    const existing = await prisma.adminConfig.findFirst();
+    if (existing) {
+      await prisma.adminConfig.update({
+        where: { id: existing.id },
+        data: { username, password: hashedPassword },
+      });
+    } else {
+      await prisma.adminConfig.create({
+        data: { username, password: hashedPassword },
+      });
+    }
+    return;
+  }
+
+  const config = await readConfigFile();
+  config.admin = { username, password: hashedPassword };
+  await writeConfigFile(config);
 }
 
 export async function getRouters(): Promise<MikrotikRouter[]> {

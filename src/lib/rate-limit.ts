@@ -1,5 +1,5 @@
-// Simple in-memory rate limiter for API routes
-// For production, consider using Redis-based solution like @upstash/ratelimit
+// Simple in-memory rate limiter for single-instance Node.js deployments.
+// Serverless / multi-instance deployments (e.g. Vercel) should use a shared store like Redis.
 
 interface RateLimitEntry {
   count: number;
@@ -27,6 +27,7 @@ function startCleanup() {
       }
     }
   }, CLEANUP_INTERVAL);
+  cleanupTimer.unref?.();
 }
 
 // Default configurations for different route types

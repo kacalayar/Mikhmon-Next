@@ -72,7 +72,7 @@ export default function TrafficPage() {
     const interval = setInterval(async () => {
       try {
         const res = await fetch(
-          `/api/traffic/monitor?interface=${selectedInterface}`,
+          `/api/traffic?interface=${encodeURIComponent(selectedInterface)}`,
         );
         const result = await res.json();
 

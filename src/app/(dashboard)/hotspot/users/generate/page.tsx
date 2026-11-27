@@ -102,9 +102,12 @@ export default function GenerateUsersPage() {
         chars = lower + nums;
     }
 
+    const randomBytes = new Uint32Array(length);
+    crypto.getRandomValues(randomBytes);
+
     let result = "";
     for (let i = 0; i < length; i++) {
-      result += chars.charAt(Math.floor(Math.random() * chars.length));
+      result += chars.charAt(randomBytes[i] % chars.length);
     }
     return result;
   }
@@ -123,8 +126,6 @@ export default function GenerateUsersPage() {
     }
 
     setGenerating(true);
-    let successCount = 0;
-    let failCount = 0;
 
     const dateStr = new Date()
       .toLocaleDateString("en-US", {
@@ -133,10 +134,13 @@ export default function GenerateUsersPage() {
         year: "2-digit",
       })
       .replace(/\//g, ".");
-    const genCode = Math.floor(Math.random() * 900 + 100);
+    const codeRand = new Uint32Array(1);
+    crypto.getRandomValues(codeRand);
+    const genCode = (codeRand[0] % 900) + 100;
     const commentBase = `gen-${genCode}-${dateStr}${formData.comment ? `-${formData.comment}` : ""}`;
 
     try {
+      const users: Record<string, string>[] = [];
       for (let i = 0; i < formData.qty; i++) {
         const chars = generateChars(formData.userLength, formData.charMode);
         const username = formData.prefix + chars;
@@ -167,25 +171,26 @@ export default function GenerateUsersPage() {
           userData["limit-bytes-total"] = bytes.toString();
         }
 
-        const res = await fetch("/api/hotspot/users", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(userData),
-        });
-        const data = await res.json();
-
-        if (data.success) {
-          successCount++;
-        } else {
-          failCount++;
-        }
+        users.push(userData);
       }
+
+      const res = await fetch("/api/hotspot/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ users }),
+      });
+      const data = await res.json();
+
+      const successCount = data.data?.successCount || 0;
+      const failCount = data.data?.failCount || 0;
 
       if (successCount > 0) {
         toast.success(`${successCount} user berhasil dibuat`);
       }
       if (failCount > 0) {
         toast.error(`${failCount} user gagal dibuat`);
+      } else if (!data.success && successCount === 0) {
+        toast.error(data.error || "Gagal generate users");
       }
 
       if (successCount > 0) {

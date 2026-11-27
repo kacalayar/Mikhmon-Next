@@ -124,16 +124,34 @@ const TEMPLATES: Record<string, string> = {
   small: TPL_SMALL,
 };
 
+const TEMPLATE_STORAGE_KEY = "mikhmon_voucher_templates";
+
+function loadSavedTemplates(): Record<string, string> {
+  if (typeof window === "undefined") return TEMPLATES;
+  try {
+    const raw = localStorage.getItem(TEMPLATE_STORAGE_KEY);
+    return raw ? { ...TEMPLATES, ...JSON.parse(raw) } : TEMPLATES;
+  } catch {
+    return TEMPLATES;
+  }
+}
+
 export default function TemplateEditorPage() {
   const [template, setTemplate] = useState("default");
-  const [code, setCode] = useState(TPL_DEFAULT);
+  const [savedTemplates, setSavedTemplates] = useState<Record<string, string>>(
+    () => loadSavedTemplates(),
+  );
+  const [code, setCode] = useState(() => loadSavedTemplates().default || TPL_DEFAULT);
 
   function handleTemplateChange(value: string) {
     setTemplate(value);
-    setCode(TEMPLATES[value] || TPL_DEFAULT);
+    setCode(savedTemplates[value] || TEMPLATES[value] || TPL_DEFAULT);
   }
 
   function handleSave() {
+    const updated = { ...savedTemplates, [template]: code };
+    setSavedTemplates(updated);
+    localStorage.setItem(TEMPLATE_STORAGE_KEY, JSON.stringify(updated));
     toast.success("Template saved successfully");
   }
 

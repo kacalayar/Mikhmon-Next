@@ -1,34 +1,40 @@
+import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { getAuthenticatedClient } from "@/lib/session";
-import { withRateLimit } from "@/lib/rate-limit";
+import { withRouterClient } from "@/lib/session";
 
-const checkApiRateLimit = withRateLimit("api");
+const CHARSETS: Record<string, string> = {
+  lower: "abcdefghijklmnopqrstuvwxyz",
+  upper: "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+  upplow: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
+  mix: "abcdefghijklmnopqrstuvwxyz0123456789",
+  mix1: "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+  mix2: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+  num: "0123456789",
+};
 
-// Generate random string based on character set
 function generateRandomString(length: number, charset: string): string {
-  let result = "";
-  const characters = charset.includes("a")
-    ? "abcdefghijklmnopqrstuvwxyz"
-    : charset.includes("A")
-      ? "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-      : charset.includes("1")
-        ? "0123456789"
-        : "abcdefghijklmnopqrstuvwxyz0123456789";
+  let characters = CHARSETS[charset];
+  if (!characters) {
+    characters = charset.includes("a")
+      ? CHARSETS.lower
+      : charset.includes("A")
+        ? CHARSETS.upper
+        : charset.includes("1") || charset.includes("0")
+          ? CHARSETS.num
+          : CHARSETS.mix;
+  }
 
+  let result = "";
   for (let i = 0; i < length; i++) {
-    result += characters.charAt(Math.floor(Math.random() * characters.length));
+    result += characters.charAt(crypto.randomInt(characters.length));
   }
   return result;
 }
 
-// Parse data limit string to bytes
 function parseDataLimit(dataLimit: string): string | undefined {
   if (!dataLimit || dataLimit === "-") return undefined;
-
-  // If already in bytes format
   if (/^\d+$/.test(dataLimit)) return dataLimit;
 
-  // Parse formatted values like "1 GB", "500 MB", etc.
   const match = dataLimit.match(/^([\d.]+)\s*(B|KB|MB|GB|TB)$/i);
   if (!match) return undefined;
 
@@ -46,100 +52,77 @@ function parseDataLimit(dataLimit: string): string | undefined {
 }
 
 export async function POST(request: NextRequest) {
-  const rateLimit = checkApiRateLimit(request);
-  if (!rateLimit.allowed) {
-    return NextResponse.json(
-      { success: false, error: "Too many requests" },
-      { status: 429, headers: rateLimit.headers },
-    );
-  }
+  return withRouterClient(
+    request,
+    "api",
+    "Failed to generate voucher",
+    async ({ client, headers }) => {
+      const body = await request.json();
+      const {
+        packageName,
+        server,
+        profile,
+        timeLimit,
+        dataLimit,
+        validity,
+        price,
+        prefix = "",
+        nameLength = 6,
+        character = "num",
+        userMode = "vc",
+      } = body;
 
-  const { client, error } = await getAuthenticatedClient();
-  if (!client) {
-    return NextResponse.json(
-      { success: false, error: error || "Unauthorized" },
-      { status: 401, headers: rateLimit.headers },
-    );
-  }
+      if (!profile) {
+        return NextResponse.json(
+          { success: false, error: "Profile is required" },
+          { status: 400, headers },
+        );
+      }
 
-  try {
-    const body = await request.json();
-    const {
-      packageId,
-      packageName,
-      server,
-      profile,
-      timeLimit,
-      dataLimit,
-      validity,
-      price,
-    } = body;
+      const len = Math.min(20, Math.max(4, Number(nameLength) || 6));
+      const username = `${String(prefix).slice(0, 20)}${generateRandomString(len, String(character))}`;
+      const password =
+        userMode === "vc" ? username : generateRandomString(len, "num");
 
-    if (!profile) {
-      await client.disconnect();
+      const userParams: string[] = [
+        `=name=${username}`,
+        `=password=${password}`,
+        `=profile=${profile}`,
+      ];
+
+      if (server && server !== "all") {
+        userParams.push(`=server=${server}`);
+      }
+      if (timeLimit && timeLimit !== "-") {
+        userParams.push(`=limit-uptime=${timeLimit}`);
+      }
+      const dataLimitBytes = parseDataLimit(dataLimit);
+      if (dataLimitBytes) {
+        userParams.push(`=limit-bytes-total=${dataLimitBytes}`);
+      }
+
+      const comment = `${packageName || "Quick Print"}|${validity || ""}|${price || "0"}`;
+      userParams.push(`=comment=${comment}`);
+
+      await client.write("/ip/hotspot/user/add", userParams);
+
       return NextResponse.json(
-        { success: false, error: "Profile is required" },
-        { status: 400, headers: rateLimit.headers },
-      );
-    }
-
-    // Generate username and password
-    const username = generateRandomString(6, "1"); // 6 digit numbers
-    const password = generateRandomString(6, "1"); // 6 digit numbers
-
-    // Build user object
-    const userParams: string[] = [
-      `=name=${username}`,
-      `=password=${password}`,
-      `=profile=${profile}`,
-    ];
-
-    // Add server if not "all"
-    if (server && server !== "all") {
-      userParams.push(`=server=${server}`);
-    }
-
-    // Add time limit if specified
-    if (timeLimit && timeLimit !== "-") {
-      userParams.push(`=limit-uptime=${timeLimit}`);
-    }
-
-    // Add data limit if specified
-    const dataLimitBytes = parseDataLimit(dataLimit);
-    if (dataLimitBytes) {
-      userParams.push(`=limit-bytes-total=${dataLimitBytes}`);
-    }
-
-    // Add comment with package info and price
-    const comment = `${packageName || "Quick Print"}|${validity || ""}|${price || "0"}`;
-    userParams.push(`=comment=${comment}`);
-
-    // Create the user in MikroTik
-    await client.write("/ip/hotspot/user/add", userParams);
-    await client.disconnect();
-
-    return NextResponse.json(
-      {
-        success: true,
-        message: "Voucher generated successfully",
-        user: {
-          username,
-          password,
-          profile,
-          server: server || "all",
-          timeLimit: timeLimit || "-",
-          dataLimit: dataLimit || "-",
-          validity: validity || "-",
-          price: price || "0",
+        {
+          success: true,
+          message: "Voucher generated successfully",
+          user: {
+            username,
+            password,
+            profile,
+            server: server || "all",
+            timeLimit: timeLimit || "-",
+            dataLimit: dataLimit || "-",
+            validity: validity || "-",
+            price: price || "0",
+          },
         },
-      },
-      { headers: rateLimit.headers },
-    );
-  } catch (error) {
-    console.error("Quick print generate error:", error);
-    return NextResponse.json(
-      { success: false, error: "Failed to generate voucher" },
-      { status: 500, headers: rateLimit.headers },
-    );
-  }
+        { headers },
+      );
+    },
+  );
 }

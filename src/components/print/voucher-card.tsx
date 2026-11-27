@@ -78,6 +78,15 @@ export function VoucherCard({
   );
 }
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 /**
  * Generate filename for PDF: RouterName_YYYY-MM-DD_HH-mm-ss
  */
@@ -125,10 +134,10 @@ export function printVouchers(
             : ""
         }
         <div class="info-section">
-          <div class="header">${voucher.profile}</div>
-          <div class="row"><span>User:</span><b>${voucher.username}</b></div>
-          ${voucher.password ? `<div class="row"><span>Pass:</span><b>${voucher.password}</b></div>` : ""}
-          ${voucher.price ? `<div class="row"><span>Price:</span><b>${voucher.price}</b></div>` : ""}
+          <div class="header">${escapeHtml(voucher.profile)}</div>
+          <div class="row"><span>User:</span><b>${escapeHtml(voucher.username)}</b></div>
+          ${voucher.password ? `<div class="row"><span>Pass:</span><b>${escapeHtml(voucher.password)}</b></div>` : ""}
+          ${voucher.price ? `<div class="row"><span>Price:</span><b>${escapeHtml(voucher.price)}</b></div>` : ""}
         </div>
       </div>
     `,
@@ -139,7 +148,7 @@ export function printVouchers(
     <!DOCTYPE html>
     <html>
     <head>
-      <title>${fileName}</title>
+      <title>${escapeHtml(fileName)}</title>
       <style>
         @page {
           size: A4;

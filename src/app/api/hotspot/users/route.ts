@@ -1,246 +1,181 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAuthenticatedClient } from "@/lib/session";
+import { z } from "zod";
+import { withRouterClient } from "@/lib/session";
 import {
   validateInput,
   hotspotUserSchema,
   hotspotUserUpdateSchema,
 } from "@/lib/validations";
-import { withRateLimit } from "@/lib/rate-limit";
 
-const checkReadRateLimit = withRateLimit("readonly");
-const checkWriteRateLimit = withRateLimit("api");
+const bulkHotspotUsersSchema = z.object({
+  users: z.array(hotspotUserSchema).min(1).max(500),
+});
 
 export async function GET(request: NextRequest) {
-  // Rate limiting
-  const rateLimit = checkReadRateLimit(request);
-  if (!rateLimit.allowed) {
-    return NextResponse.json(
-      { success: false, error: "Too many requests" },
-      { status: 429, headers: rateLimit.headers },
-    );
-  }
+  return withRouterClient(
+    request,
+    "readonly",
+    "Failed to get hotspot users",
+    async ({ client, headers }) => {
+      const { searchParams } = new URL(request.url);
+      const profile = searchParams.get("profile");
+      const comment = searchParams.get("comment");
 
-  const { client, error } = await getAuthenticatedClient();
+      if (profile && profile.length > 100) {
+        return NextResponse.json(
+          { success: false, error: "Invalid profile parameter" },
+          { status: 400, headers },
+        );
+      }
+      if (comment && comment.length > 255) {
+        return NextResponse.json(
+          { success: false, error: "Invalid comment parameter" },
+          { status: 400, headers },
+        );
+      }
 
-  if (!client) {
-    return NextResponse.json(
-      { success: false, error: error || "Not connected to MikroTik" },
-      { status: 401, headers: rateLimit.headers },
-    );
-  }
+      let filters: string[] | undefined;
+      if (profile) {
+        filters = [`?profile=${profile}`];
+      } else if (comment) {
+        filters = [`?comment=${comment}`];
+      }
 
-  try {
-    const { searchParams } = new URL(request.url);
-    const profile = searchParams.get("profile");
-    const comment = searchParams.get("comment");
-
-    // Validate query params
-    if (profile && profile.length > 100) {
-      await client.disconnect();
-      return NextResponse.json(
-        { success: false, error: "Invalid profile parameter" },
-        { status: 400, headers: rateLimit.headers },
-      );
-    }
-    if (comment && comment.length > 255) {
-      await client.disconnect();
-      return NextResponse.json(
-        { success: false, error: "Invalid comment parameter" },
-        { status: 400, headers: rateLimit.headers },
-      );
-    }
-
-    let filters: string[] | undefined;
-    if (profile) {
-      filters = [`?profile=${profile}`];
-    } else if (comment) {
-      filters = [`?comment=${comment}`];
-    }
-
-    const users = await client.getHotspotUsers(filters);
-    await client.disconnect();
-
-    return NextResponse.json(
-      { success: true, data: users },
-      { headers: rateLimit.headers },
-    );
-  } catch (error) {
-    console.error("Hotspot users GET error:", error);
-    return NextResponse.json(
-      { success: false, error: "Failed to get hotspot users" },
-      { status: 500, headers: rateLimit.headers },
-    );
-  }
+      const users = await client.getHotspotUsers(filters);
+      return NextResponse.json({ success: true, data: users }, { headers });
+    },
+  );
 }
 
 export async function POST(request: NextRequest) {
-  // Rate limiting
-  const rateLimit = checkWriteRateLimit(request);
-  if (!rateLimit.allowed) {
-    return NextResponse.json(
-      { success: false, error: "Too many requests" },
-      { status: 429, headers: rateLimit.headers },
-    );
-  }
+  return withRouterClient(
+    request,
+    "api",
+    "Failed to create user",
+    async ({ client, headers }) => {
+      const body = await request.json();
 
-  const { client, error } = await getAuthenticatedClient();
+      if (body && Array.isArray(body.users)) {
+        const bulkValidation = validateInput(bulkHotspotUsersSchema, body);
+        if (!bulkValidation.success) {
+          return NextResponse.json(
+            { success: false, error: bulkValidation.error },
+            { status: 400, headers },
+          );
+        }
 
-  if (!client) {
-    return NextResponse.json(
-      { success: false, error: error || "Not connected to MikroTik" },
-      { status: 401, headers: rateLimit.headers },
-    );
-  }
+        let successCount = 0;
+        let failCount = 0;
 
-  try {
-    const body = await request.json();
+        for (const u of bulkValidation.data.users) {
+          try {
+            await client.addHotspotUser({
+              ...u,
+              disabled: u.disabled ? "true" : undefined,
+            });
+            successCount++;
+          } catch {
+            failCount++;
+          }
+        }
 
-    // Validate input
-    const validation = validateInput(hotspotUserSchema, body);
-    if (!validation.success) {
-      await client.disconnect();
+        return NextResponse.json(
+          {
+            success: successCount > 0,
+            data: { successCount, failCount },
+            message: `${successCount} users created`,
+          },
+          { status: successCount > 0 ? 200 : 500, headers },
+        );
+      }
+
+      const validation = validateInput(hotspotUserSchema, body);
+      if (!validation.success) {
+        return NextResponse.json(
+          { success: false, error: validation.error },
+          { status: 400, headers },
+        );
+      }
+
+      const { disabled, ...rest } = validation.data;
+      const result = await client.addHotspotUser({
+        ...rest,
+        disabled: disabled ? "true" : undefined,
+      });
+
       return NextResponse.json(
-        { success: false, error: validation.error },
-        { status: 400, headers: rateLimit.headers },
+        {
+          success: true,
+          data: { id: result[0]?.ret },
+          message: "User created successfully",
+        },
+        { headers },
       );
-    }
-
-    const { name, password, profile, comment, disabled } = validation.data;
-
-    const result = await client.addHotspotUser({
-      name,
-      password,
-      profile,
-      comment,
-      disabled: disabled ? "true" : undefined,
-    });
-
-    await client.disconnect();
-
-    return NextResponse.json(
-      {
-        success: true,
-        data: { id: result[0]?.ret },
-        message: "User created successfully",
-      },
-      { headers: rateLimit.headers },
-    );
-  } catch (error) {
-    console.error("Hotspot users POST error:", error);
-    return NextResponse.json(
-      { success: false, error: "Failed to create user" },
-      { status: 500, headers: rateLimit.headers },
-    );
-  }
+    },
+  );
 }
 
 export async function PUT(request: NextRequest) {
-  // Rate limiting
-  const rateLimit = checkWriteRateLimit(request);
-  if (!rateLimit.allowed) {
-    return NextResponse.json(
-      { success: false, error: "Too many requests" },
-      { status: 429, headers: rateLimit.headers },
-    );
-  }
+  return withRouterClient(
+    request,
+    "api",
+    "Failed to update user",
+    async ({ client, headers }) => {
+      const body = await request.json();
+      const validation = validateInput(hotspotUserUpdateSchema, body);
+      if (!validation.success) {
+        return NextResponse.json(
+          { success: false, error: validation.error },
+          { status: 400, headers },
+        );
+      }
 
-  const { client, error } = await getAuthenticatedClient();
+      const { id, action, ...userData } = validation.data;
 
-  if (!client) {
-    return NextResponse.json(
-      { success: false, error: error || "Not connected to MikroTik" },
-      { status: 401, headers: rateLimit.headers },
-    );
-  }
+      if (action === "enable") {
+        await client.enableHotspotUser(id);
+      } else if (action === "disable") {
+        await client.disableHotspotUser(id);
+      } else if (action === "reset") {
+        await client.resetHotspotUser(id);
+      } else {
+        await client.updateHotspotUser(id, userData);
+      }
 
-  try {
-    const body = await request.json();
-
-    // Validate input
-    const validation = validateInput(hotspotUserUpdateSchema, body);
-    if (!validation.success) {
-      await client.disconnect();
       return NextResponse.json(
-        { success: false, error: validation.error },
-        { status: 400, headers: rateLimit.headers },
+        {
+          success: true,
+          message: action
+            ? `User ${action}d successfully`
+            : "User updated successfully",
+        },
+        { headers },
       );
-    }
-
-    const { id, action, ...userData } = validation.data;
-
-    if (action === "enable") {
-      await client.enableHotspotUser(id);
-    } else if (action === "disable") {
-      await client.disableHotspotUser(id);
-    } else if (action === "reset") {
-      await client.resetHotspotUser(id);
-    } else {
-      await client.updateHotspotUser(id, userData);
-    }
-
-    await client.disconnect();
-
-    return NextResponse.json(
-      {
-        success: true,
-        message: action
-          ? `User ${action}d successfully`
-          : "User updated successfully",
-      },
-      { headers: rateLimit.headers },
-    );
-  } catch (error) {
-    console.error("Hotspot users PUT error:", error);
-    return NextResponse.json(
-      { success: false, error: "Failed to update user" },
-      { status: 500, headers: rateLimit.headers },
-    );
-  }
+    },
+  );
 }
 
 export async function DELETE(request: NextRequest) {
-  // Rate limiting - use sensitive for delete operations
-  const rateLimit = withRateLimit("sensitive")(request);
-  if (!rateLimit.allowed) {
-    return NextResponse.json(
-      { success: false, error: "Too many requests" },
-      { status: 429, headers: rateLimit.headers },
-    );
-  }
+  return withRouterClient(
+    request,
+    "sensitive",
+    "Failed to delete user",
+    async ({ client, headers }) => {
+      const { searchParams } = new URL(request.url);
+      const id = searchParams.get("id");
 
-  const { client, error } = await getAuthenticatedClient();
+      if (!id || id.length > 50) {
+        return NextResponse.json(
+          { success: false, error: "Valid User ID is required" },
+          { status: 400, headers },
+        );
+      }
 
-  if (!client) {
-    return NextResponse.json(
-      { success: false, error: error || "Not connected to MikroTik" },
-      { status: 401, headers: rateLimit.headers },
-    );
-  }
-
-  try {
-    const { searchParams } = new URL(request.url);
-    const id = searchParams.get("id");
-
-    if (!id || id.length > 50) {
-      await client.disconnect();
+      await client.removeHotspotUser(id);
       return NextResponse.json(
-        { success: false, error: "Valid User ID is required" },
-        { status: 400, headers: rateLimit.headers },
+        { success: true, message: "User deleted successfully" },
+        { headers },
       );
-    }
-
-    await client.removeHotspotUser(id);
-    await client.disconnect();
-
-    return NextResponse.json(
-      { success: true, message: "User deleted successfully" },
-      { headers: rateLimit.headers },
-    );
-  } catch (error) {
-    console.error("Hotspot users DELETE error:", error);
-    return NextResponse.json(
-      { success: false, error: "Failed to delete user" },
-      { status: 500, headers: rateLimit.headers },
-    );
-  }
+    },
+  );
 }

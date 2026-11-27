@@ -48,7 +48,7 @@ export default function SessionSettingsPage() {
           const routerRes = await fetch(`/api/routers/${data.routerId}`);
           const routerData = await routerRes.json();
           if (routerData.success) {
-            setFormData(routerData.data);
+            setFormData({ ...routerData.data, password: "" });
           }
         }
       } catch {
@@ -66,10 +66,14 @@ export default function SessionSettingsPage() {
 
     setSaving(true);
     try {
+      const payload = { ...formData } as Partial<RouterData>;
+      if (!payload.password) {
+        delete payload.password;
+      }
       const res = await fetch(`/api/routers/${routerId}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(formData),
+        body: JSON.stringify(payload),
       });
       const result = await res.json();
 
@@ -179,10 +183,10 @@ export default function SessionSettingsPage() {
                     id="password"
                     type={showPassword ? "text" : "password"}
                     value={formData.password}
+                    placeholder="Kosongkan jika tidak diubah"
                     onChange={(e) =>
                       setFormData({ ...formData, password: e.target.value })
                     }
-                    required
                   />
                   <Button
                     type="button"
