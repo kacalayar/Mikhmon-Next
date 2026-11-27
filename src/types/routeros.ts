@@ -56,6 +56,7 @@ export interface HotspotUserProfile {
   "transparent-proxy"?: string;
   "address-pool"?: string;
   "parent-queue"?: string;
+  "on-login"?: string;
 }
 
 export interface HotspotActive {

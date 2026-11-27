@@ -45,14 +45,29 @@ export const hotspotUserUpdateSchema = z.object({
 });
 
 // Hotspot profile schema
-export const hotspotProfileSchema = z.object({
-  name: z.string().min(1, "Name is required").max(100),
-  "shared-users": z.string().max(10).optional(),
-  "rate-limit": z.string().max(100).optional(),
-  "session-timeout": z.string().max(50).optional(),
-  "idle-timeout": z.string().max(50).optional(),
-  "keepalive-timeout": z.string().max(50).optional(),
-});
+export const hotspotProfileSchema = z
+  .object({
+    name: z.string().min(1, "Name is required").max(100),
+    "address-pool": z.string().max(100).optional(),
+    "shared-users": z.string().max(10).optional(),
+    "rate-limit": z.string().max(100).optional(),
+    "session-timeout": z.string().max(50).optional(),
+    "idle-timeout": z.string().max(50).optional(),
+    "keepalive-timeout": z.string().max(50).optional(),
+    "parent-queue": z.string().max(100).optional(),
+    expmode: z.enum(["0", "rem", "ntf", "remc", "ntfc"]).optional(),
+    validity: z.string().max(50).optional(),
+    price: z.string().max(50).optional(),
+    sellingPrice: z.string().max(50).optional(),
+    lockUser: z.enum(["Enable", "Disable"]).optional(),
+  })
+  .refine(
+    (data) => !data.expmode || data.expmode === "0" || !!data.validity?.trim(),
+    {
+      message: "Validity is required when Expired Mode is enabled",
+      path: ["validity"],
+    },
+  );
 
 // Generate users schema
 export const generateUsersSchema = z.object({

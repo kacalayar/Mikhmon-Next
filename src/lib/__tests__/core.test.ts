@@ -15,7 +15,12 @@ import {
   routerSchema,
   routerUpdateSchema,
   hotspotUserSchema,
+  hotspotProfileSchema,
 } from "../validations.ts";
+import {
+  buildProfileScripts,
+  parseProfileOnLogin,
+} from "../mikhmon-scripts.ts";
 
 describe("crypto utilities", () => {
   beforeEach(() => {
@@ -101,5 +106,55 @@ describe("validations", () => {
   it("rejects invalid hotspotUserSchema payloads", () => {
     const bad = validateInput(hotspotUserSchema, { name: "", profile: "" });
     assert.equal(bad.success, false);
+  });
+
+  it("requires validity when expmode is enabled on hotspotProfileSchema", () => {
+    const missing = validateInput(hotspotProfileSchema, {
+      name: "1Jam",
+      expmode: "rem",
+    });
+    assert.equal(missing.success, false);
+
+    const ok = validateInput(hotspotProfileSchema, {
+      name: "1Jam",
+      expmode: "remc",
+      validity: "1h",
+      price: "5000",
+    });
+    assert.equal(ok.success, true);
+  });
+});
+
+describe("mikhmon profile scripts", () => {
+  it("builds remove+record on-login and scheduler scripts and parses metadata back", () => {
+    const built = buildProfileScripts({
+      name: "Paket-1Jam",
+      expMode: "remc",
+      validity: "1h",
+      price: "5000",
+      sellingPrice: "6000",
+      lockUser: "Enable",
+    });
+
+    assert.ok(built.onLogin.includes(':put (",remc,5000,1h,6000,,Enable,")'));
+    assert.ok(built.onLogin.includes('comment="mikhmon"'));
+    assert.ok(built.onLogin.includes("mac-address=$mac"));
+    assert.ok(built.schedulerEvent?.includes('/ip hotspot user remove $i'));
+    assert.ok(built.schedulerEvent?.includes('profile="Paket-1Jam"'));
+
+    const parsed = parseProfileOnLogin(built.onLogin);
+    assert.deepEqual(parsed, {
+      expMode: "remc",
+      price: "5000",
+      validity: "1h",
+      sellingPrice: "6000",
+      lockUser: "Enable",
+    });
+  });
+
+  it("returns null schedulerEvent when expMode is 0", () => {
+    const built = buildProfileScripts({ name: "NoExp", expMode: "0" });
+    assert.equal(built.schedulerEvent, null);
+    assert.equal(built.onLogin, "");
   });
 });
