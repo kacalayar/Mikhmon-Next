@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { withRouterClient } from "@/lib/session";
+import { isMikhmonCommentExpired } from "@/lib/mikhmon-scripts";
 import {
   validateInput,
   hotspotUserSchema,
@@ -163,6 +164,49 @@ export async function DELETE(request: NextRequest) {
     async ({ client, headers }) => {
       const { searchParams } = new URL(request.url);
       const id = searchParams.get("id");
+      const comment = searchParams.get("comment");
+      const expired = searchParams.get("expired");
+
+      if (comment) {
+        const users = await client.getHotspotUsers([`?comment=${comment}`]);
+        for (const u of users) {
+          await client.removeHotspotUser(u[".id"]);
+        }
+        return NextResponse.json(
+          {
+            success: true,
+            data: { deletedCount: users.length },
+            message: `${users.length} users deleted`,
+          },
+          { headers },
+        );
+      }
+
+      if (expired === "true") {
+        const [clockList, users] = await Promise.all([
+          client.write<{ date?: string; time?: string }>("/system/clock/print"),
+          client.getHotspotUsers(),
+        ]);
+        const clock = clockList[0] || {};
+        const clockDate = clock.date || "";
+        const clockTime = clock.time || "00:00:00";
+
+        let deletedCount = 0;
+        for (const u of users) {
+          if (isMikhmonCommentExpired(u.comment, clockDate, clockTime)) {
+            await client.removeHotspotUser(u[".id"]);
+            deletedCount++;
+          }
+        }
+        return NextResponse.json(
+          {
+            success: true,
+            data: { deletedCount },
+            message: `${deletedCount} expired users deleted`,
+          },
+          { headers },
+        );
+      }
 
       if (!id || id.length > 50) {
         return NextResponse.json(

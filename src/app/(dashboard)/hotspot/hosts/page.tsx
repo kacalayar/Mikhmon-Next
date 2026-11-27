@@ -3,7 +3,7 @@
 import { useEffect, useState, useMemo, useCallback } from "react";
 import { useSearchParams } from "next/navigation";
 import { ColumnDef } from "@tanstack/react-table";
-import { Laptop, Trash2, RefreshCw } from "lucide-react";
+import { Laptop, Trash2, RefreshCw, ShieldCheck } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
@@ -78,6 +78,35 @@ export default function HotspotHostsPage() {
     [refreshHosts],
   );
 
+  const handleMakeBinding = useCallback(
+    async (host: HotspotHost) => {
+      try {
+        const res = await fetch("/api/hotspot/ip-binding", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            "mac-address": host["mac-address"],
+            address: host.address,
+            "to-address": host["to-address"] || host.address,
+            server: host.server || "all",
+            type: "bypassed",
+            comment: host.comment || `Host ${host["mac-address"]}`,
+          }),
+        });
+        const data = await res.json();
+        if (data.success) {
+          toast.success(`Host ${host["mac-address"]} bypassed via IP Binding`);
+          refreshHosts();
+        } else {
+          toast.error(data.error || "Failed to make binding");
+        }
+      } catch {
+        toast.error("Failed to make binding");
+      }
+    },
+    [refreshHosts],
+  );
+
   const columns: ColumnDef<HotspotHost>[] = useMemo(
     () => [
       {
@@ -95,6 +124,13 @@ export default function HotspotHostsPage() {
                 title={`Remove ${host["mac-address"]}`}
               >
                 <Trash2 className="h-4 w-4" />
+              </button>
+              <button
+                onClick={() => handleMakeBinding(host)}
+                className="cursor-pointer text-primary hover:text-primary/80"
+                title={`Make IP Binding (Bypass) for ${host["mac-address"]}`}
+              >
+                <ShieldCheck className="h-4 w-4" />
               </button>
             </div>
           );
@@ -147,7 +183,7 @@ export default function HotspotHostsPage() {
         cell: ({ row }) => row.getValue("comment") || "-",
       },
     ],
-    [hosts, handleDeleteHost],
+    [hosts, handleDeleteHost, handleMakeBinding],
   );
 
   if (loading) {

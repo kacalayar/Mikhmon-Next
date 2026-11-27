@@ -29,6 +29,7 @@ export interface SystemIdentity {
 
 export interface HotspotUser {
   ".id": string;
+  server?: string;
   name: string;
   password?: string;
   profile: string;

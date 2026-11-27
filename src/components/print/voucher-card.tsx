@@ -1,6 +1,7 @@
 "use client";
 
 import QRCode from "react-qr-code";
+import { escapeHtml } from "@/lib/utils";
 
 export interface VoucherData {
   username: string;
@@ -16,7 +17,9 @@ export interface VoucherData {
 
 export interface PrintOptions {
   routerName?: string;
+  dnsName?: string;
   showQr?: boolean;
+  templateKey?: "default" | "thermal" | "small";
 }
 
 interface VoucherCardProps {
@@ -78,15 +81,6 @@ export function VoucherCard({
   );
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
 /**
  * Generate filename for PDF: RouterName_YYYY-MM-DD_HH-mm-ss
  */
@@ -98,17 +92,41 @@ function generateFileName(routerName?: string): string {
   return `${router}_${date}_${time}`;
 }
 
+function getSavedCustomTemplate(
+  templateKey: string,
+): string | null {
+  try {
+    const raw = localStorage.getItem("mikhmon_voucher_templates");
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Record<string, string>;
+    return parsed[templateKey] || null;
+  } catch {
+    return null;
+  }
+}
+
+function getSavedLogoUrl(): string {
+  try {
+    const raw = localStorage.getItem("mikhmon_logos");
+    if (!raw) return "";
+    const logos = JSON.parse(raw) as { name: string; url: string }[];
+    const first = logos[0]?.url || "";
+    return first.startsWith("data:image/") ? first : "";
+  } catch {
+    return "";
+  }
+}
+
 /**
  * Print vouchers directly using browser print dialog
- * Layout: 5 columns x 8 rows = 40 vouchers per A4 page
- * @param vouchers - Array of voucher data to print
- * @param options - Print options including router name and QR display
+ * Layout: 5 columns x 8 rows = 40 vouchers per A4 page (or saved custom template)
  */
 export function printVouchers(
   vouchers: VoucherData[],
   options: PrintOptions = {},
 ) {
-  const { routerName, showQr = false } = options;
+  const { routerName, dnsName = "", showQr = false, templateKey = "default" } =
+    options;
   const fileName = generateFileName(routerName);
 
   const printWindow = window.open("", "_blank");
@@ -117,18 +135,39 @@ export function printVouchers(
     return;
   }
 
+  const customTemplate = getSavedCustomTemplate(templateKey);
+  const logoUrl = getSavedLogoUrl();
+
   const vouchersHtml = vouchers
-    .map(
-      (voucher) => `
+    .map((voucher, idx) => {
+      const loginUrl =
+        voucher.loginUrl ||
+        `http://${dnsName || "hotspot.local"}/login?username=${encodeURIComponent(voucher.username)}&password=${encodeURIComponent(voucher.password || "")}`;
+      const qrImg = `<img src="https://api.qrserver.com/v1/create-qr-code/?size=80x80&data=${encodeURIComponent(loginUrl)}" class="qrcode" alt="QR" />`;
+
+      if (customTemplate) {
+        return customTemplate
+          .replace(/\{\{logo\}\}/g, logoUrl)
+          .replace(/\{\{hotspotname\}\}/g, escapeHtml(routerName || "Hotspot"))
+          .replace(/\{\{username\}\}/g, escapeHtml(voucher.username))
+          .replace(/\{\{password\}\}/g, escapeHtml(voucher.password || ""))
+          .replace(/\{\{validity\}\}/g, escapeHtml(voucher.validity || ""))
+          .replace(/\{\{timelimit\}\}/g, escapeHtml(voucher.timeLimit || ""))
+          .replace(/\{\{datalimit\}\}/g, escapeHtml(voucher.dataLimit || ""))
+          .replace(/\{\{price\}\}/g, escapeHtml(voucher.price || ""))
+          .replace(/\{\{profile\}\}/g, escapeHtml(voucher.profile))
+          .replace(/\{\{dnsname\}\}/g, escapeHtml(dnsName || "hotspot.local"))
+          .replace(/\{\{qrcode\}\}/g, showQr ? qrImg : "")
+          .replace(/\{\{num\}\}/g, String(idx + 1));
+      }
+
+      return `
       <div class="voucher-card">
         ${
           showQr
             ? `
           <div class="qr-section">
-            <img src="https://api.qrserver.com/v1/create-qr-code/?size=40x40&data=${encodeURIComponent(
-              voucher.loginUrl ||
-                `http://hotspot.local/login?username=${voucher.username}&password=${voucher.password || ""}`,
-            )}" alt="QR" />
+            <img src="https://api.qrserver.com/v1/create-qr-code/?size=40x40&data=${encodeURIComponent(loginUrl)}" alt="QR" />
           </div>
         `
             : ""
@@ -137,11 +176,13 @@ export function printVouchers(
           <div class="header">${escapeHtml(voucher.profile)}</div>
           <div class="row"><span>User:</span><b>${escapeHtml(voucher.username)}</b></div>
           ${voucher.password ? `<div class="row"><span>Pass:</span><b>${escapeHtml(voucher.password)}</b></div>` : ""}
+          ${voucher.validity ? `<div class="row"><span>Valid:</span><b>${escapeHtml(voucher.validity)}</b></div>` : ""}
+          ${voucher.timeLimit ? `<div class="row"><span>Limit:</span><b>${escapeHtml(voucher.timeLimit)}</b></div>` : ""}
           ${voucher.price ? `<div class="row"><span>Price:</span><b>${escapeHtml(voucher.price)}</b></div>` : ""}
         </div>
       </div>
-    `,
-    )
+    `;
+    })
     .join("");
 
   printWindow.document.write(`

@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useCallback } from "react";
 import { ColumnDef } from "@tanstack/react-table";
-import { Activity, RefreshCw } from "lucide-react";
+import { Activity, RefreshCw, Trash2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { toast } from "sonner";
 import { DataTable } from "@/components/ui/data-table";
 import { DataTableColumnHeader } from "@/components/ui/data-table-column-header";
 import { PageSkeleton } from "@/components/ui/page-skeleton";
@@ -40,12 +41,42 @@ export default function PPPActivePage() {
     refreshActive();
   }, []);
 
+  const handleDisconnect = useCallback(async (id: string, name: string) => {
+    if (!confirm(`Disconnect PPP session "${name}"?`)) return;
+    try {
+      const res = await fetch(`/api/ppp/active?id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (data.success) {
+        toast.success("PPP session disconnected");
+        refreshActive();
+      } else {
+        toast.error(data.error || "Failed to disconnect");
+      }
+    } catch {
+      toast.error("Failed to disconnect");
+    }
+  }, []);
+
   const columns: ColumnDef<PPPActive>[] = useMemo(
     () => [
       {
         id: "count",
         header: () => <div className="text-center">{active.length}</div>,
-        cell: () => null,
+        cell: ({ row }) => (
+          <div className="flex justify-center">
+            <button
+              onClick={() =>
+                handleDisconnect(row.original[".id"], row.original.name)
+              }
+              className="cursor-pointer text-destructive hover:text-destructive/80"
+              title={`Disconnect ${row.original.name}`}
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          </div>
+        ),
       },
       {
         accessorKey: "name",
@@ -82,7 +113,7 @@ export default function PPPActivePage() {
         cell: ({ row }) => row.getValue("uptime") || "-",
       },
     ],
-    [active],
+    [active, handleDisconnect],
   );
 
   if (loading) {

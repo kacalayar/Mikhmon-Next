@@ -17,6 +17,11 @@ import { DataTable } from "@/components/ui/data-table";
 import { DataTableColumnHeader } from "@/components/ui/data-table-column-header";
 import { PageSkeleton } from "@/components/ui/page-skeleton";
 import { printVouchers, VoucherData } from "@/components/print";
+import {
+  parseProfileOnLogin,
+  formatUsersAsCsv,
+  formatUsersAsScript,
+} from "@/lib/mikhmon-scripts";
 import Link from "next/link";
 
 import type { HotspotUser, HotspotUserProfile } from "@/types/routeros";
@@ -29,17 +34,44 @@ function formatBytes(bytes: number): string {
   return Math.round((bytes / Math.pow(k, i)) * 100) / 100 + " " + sizes[i];
 }
 
-// Convert HotspotUser to VoucherData
-function userToVoucher(user: HotspotUser): VoucherData {
+function downloadTextFile(content: string, filename: string, mime: string) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// Convert HotspotUser to VoucherData using profile metadata & router settings
+function userToVoucher(
+  user: HotspotUser,
+  profileMap: Map<string, HotspotUserProfile>,
+  dnsName: string,
+  currency: string,
+): VoucherData {
+  const prof = profileMap.get(user.profile);
+  const meta = parseProfileOnLogin(prof?.["on-login"]);
+  const rawPrice = meta.sellingPrice || meta.price;
+  const formattedPrice = rawPrice
+    ? `${currency} ${Number(rawPrice).toLocaleString()}`
+    : undefined;
+
   return {
     username: user.name,
     password: user.password,
     profile: user.profile,
+    validity: meta.validity || undefined,
     timeLimit: user["limit-uptime"],
     dataLimit: user["limit-bytes-total"]
       ? formatBytes(parseInt(user["limit-bytes-total"]))
       : undefined,
-    server: user.comment,
+    price: formattedPrice,
+    server: user.server || user.comment,
+    loginUrl: dnsName
+      ? `http://${dnsName}/login?username=${encodeURIComponent(user.name)}&password=${encodeURIComponent(user.password || "")}`
+      : undefined,
   };
 }
 
@@ -50,6 +82,14 @@ export default function HotspotUsersPage() {
   const [selectedProfile, setSelectedProfile] = useState("all");
   const [selectedComment, setSelectedComment] = useState("all");
   const [routerName, setRouterName] = useState<string>("");
+  const [dnsName, setDnsName] = useState<string>("");
+  const [currency, setCurrency] = useState<string>("Rp");
+
+  const profileMap = useMemo(() => {
+    const map = new Map<string, HotspotUserProfile>();
+    profiles.forEach((p) => map.set(p.name, p));
+    return map;
+  }, [profiles]);
 
   const refreshUsers = useCallback(async () => {
     try {
@@ -92,7 +132,11 @@ export default function HotspotUsersPage() {
             setProfiles(profilesData.data);
           }
           if (dashboardData.success && dashboardData.data?.identity) {
-            setRouterName(dashboardData.data.identity);
+            setRouterName(
+              dashboardData.data.hotspotName || dashboardData.data.identity,
+            );
+            setDnsName(dashboardData.data.dnsName || "");
+            setCurrency(dashboardData.data.currency || "Rp");
           }
           setLoading(false);
         }
@@ -163,9 +207,13 @@ export default function HotspotUsersPage() {
   // Handle print single user - directly opens browser print dialog
   const handlePrintUser = useCallback(
     (user: HotspotUser, withQr: boolean) => {
-      printVouchers([userToVoucher(user)], { routerName, showQr: withQr });
+      printVouchers([userToVoucher(user, profileMap, dnsName, currency)], {
+        routerName,
+        dnsName,
+        showQr: withQr,
+      });
     },
-    [routerName],
+    [routerName, dnsName, currency, profileMap],
   );
 
   // Get unique comments from users
@@ -192,13 +240,61 @@ export default function HotspotUsersPage() {
         toast.warning("No users to print");
         return;
       }
-      printVouchers(filteredUsers.map(userToVoucher), {
-        routerName,
-        showQr: withQr,
-      });
+      printVouchers(
+        filteredUsers.map((u) =>
+          userToVoucher(u, profileMap, dnsName, currency),
+        ),
+        {
+          routerName,
+          dnsName,
+          showQr: withQr,
+        },
+      );
     },
-    [filteredUsers, routerName],
+    [filteredUsers, routerName, dnsName, currency, profileMap],
   );
+
+  const handleDeleteByComment = useCallback(async () => {
+    if (selectedComment === "all") {
+      toast.warning("Select a comment first");
+      return;
+    }
+    if (!confirm(`Delete all users with comment "${selectedComment}"?`)) return;
+    try {
+      const res = await fetch(
+        `/api/hotspot/users?comment=${encodeURIComponent(selectedComment)}`,
+        { method: "DELETE" },
+      );
+      const data = await res.json();
+      if (data.success) {
+        toast.success(data.message || "Users deleted");
+        setSelectedComment("all");
+        refreshUsers();
+      } else {
+        toast.error(data.error || "Failed to delete users");
+      }
+    } catch {
+      toast.error("Failed to delete users");
+    }
+  }, [selectedComment, refreshUsers]);
+
+  const handleDeleteExpired = useCallback(async () => {
+    if (!confirm("Delete all expired hotspot users?")) return;
+    try {
+      const res = await fetch("/api/hotspot/users?expired=true", {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (data.success) {
+        toast.success(data.message || "Expired users removed");
+        refreshUsers();
+      } else {
+        toast.error(data.error || "Failed to remove expired users");
+      }
+    } catch {
+      toast.error("Failed to remove expired users");
+    }
+  }, [refreshUsers]);
 
   const columns: ColumnDef<HotspotUser>[] = useMemo(
     () => [
@@ -365,17 +461,38 @@ export default function HotspotUsersPage() {
               </Link>
               {" | "}
               <button
-                onClick={() => toast.info("Export feature coming soon")}
+                onClick={() => {
+                  const date = new Date().toISOString().split("T")[0];
+                  downloadTextFile(
+                    formatUsersAsScript(filteredUsers),
+                    `export-user-hotspot-${date}.rsc`,
+                    "text/plain;charset=utf-8",
+                  );
+                }}
                 className="cursor-pointer hover:underline"
               >
                 Script
               </button>
               {" | "}
               <button
-                onClick={() => toast.info("Export feature coming soon")}
+                onClick={() => {
+                  const date = new Date().toISOString().split("T")[0];
+                  downloadTextFile(
+                    formatUsersAsCsv(filteredUsers),
+                    `export-user-hotspot-${date}.csv`,
+                    "text/csv;charset=utf-8",
+                  );
+                }}
                 className="cursor-pointer hover:underline"
               >
                 CSV
+              </button>
+              {" | "}
+              <button
+                onClick={handleDeleteExpired}
+                className="cursor-pointer text-destructive hover:underline"
+              >
+                Remove Expired
               </button>
             </span>
           </CardTitle>
@@ -419,7 +536,7 @@ export default function HotspotUsersPage() {
                   </SelectContent>
                 </Select>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Button
                   onClick={() => handleBulkPrint(false)}
                   variant="default"
@@ -436,6 +553,16 @@ export default function HotspotUsersPage() {
                   <QrCode className="mr-1 h-4 w-4" />
                   QR
                 </Button>
+                {selectedComment !== "all" && (
+                  <Button
+                    onClick={handleDeleteByComment}
+                    variant="destructive"
+                    size="sm"
+                  >
+                    <Trash2 className="mr-1 h-4 w-4" />
+                    Delete Batch
+                  </Button>
+                )}
               </div>
             </div>
             <DataTable

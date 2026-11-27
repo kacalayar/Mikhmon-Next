@@ -42,6 +42,12 @@ interface DashboardStats {
   totalUsers: number;
   interfaces: string[];
   currency: string;
+  income?: {
+    today: number;
+    todayCount: number;
+    month: number;
+    monthCount: number;
+  };
 }
 
 interface TrafficData {
@@ -481,16 +487,23 @@ export default function DashboardPage() {
         </div>
 
         <div className="space-y-4">
-          <div className="rounded-lg border bg-card p-4">
+          <Link href="/report" className="block rounded-lg border bg-card p-4 transition-colors hover:bg-muted/50">
             <div className="flex items-start gap-3">
               <DollarSign className="mt-1 h-8 w-8 text-primary" />
               <div className="text-sm">
                 <p className="font-medium">Income</p>
-                <p>Today: {stats.currency} 0</p>
-                <p>This Month: {stats.currency} 0</p>
+                <p>
+                  Today ({stats.income?.todayCount ?? 0} vcr): {stats.currency}{" "}
+                  {(stats.income?.today ?? 0).toLocaleString()}
+                </p>
+                <p>
+                  This Month ({stats.income?.monthCount ?? 0} vcr):{" "}
+                  {stats.currency}{" "}
+                  {(stats.income?.month ?? 0).toLocaleString()}
+                </p>
               </div>
             </div>
-          </div>
+          </Link>
 
           <Card>
             <CardHeader className="pb-2">

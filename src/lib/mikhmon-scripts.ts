@@ -114,3 +114,152 @@ export function parseProfileOnLogin(onLogin?: string): ParsedProfileScript {
     lockUser: parts[6] === "Enable" ? "Enable" : "Disable",
   };
 }
+
+const MONTHS = [
+  "jan",
+  "feb",
+  "mar",
+  "apr",
+  "may",
+  "jun",
+  "jul",
+  "aug",
+  "sep",
+  "oct",
+  "nov",
+  "dec",
+];
+
+function parseMikrotikDateTime(
+  dateStr: string,
+  timeStr: string = "00:00:00",
+): number | null {
+  const m = dateStr
+    .trim()
+    .toLowerCase()
+    .match(/^([a-z]{3})\/(\d{2})\/(\d{4})$/);
+  if (!m) return null;
+  const monthIdx = MONTHS.indexOf(m[1]);
+  if (monthIdx === -1) return null;
+  const day = parseInt(m[2], 10);
+  const year = parseInt(m[3], 10);
+  const tm = timeStr.trim().match(/^(\d{2}):(\d{2})(?::(\d{2}))?$/);
+  const hh = tm ? parseInt(tm[1], 10) : 0;
+  const mm = tm ? parseInt(tm[2], 10) : 0;
+  const ss = tm && tm[3] ? parseInt(tm[3], 10) : 0;
+  return Date.UTC(year, monthIdx, day, hh, mm, ss);
+}
+
+/**
+ * Check if a Mikhmon-style user comment ("mmm/dd/yyyy hh:mm:ss ...") is expired
+ * relative to the router's current clock date and time.
+ */
+export function isMikhmonCommentExpired(
+  comment: string | undefined,
+  clockDate: string,
+  clockTime: string,
+): boolean {
+  if (!comment || comment.length < 19) return false;
+  if (comment[3] !== "/" || comment[6] !== "/") return false;
+  const expTs = parseMikrotikDateTime(
+    comment.slice(0, 11),
+    comment.slice(12, 20),
+  );
+  const nowTs = parseMikrotikDateTime(clockDate, clockTime);
+  if (expTs === null || nowTs === null) return false;
+  return expTs < nowTs;
+}
+
+/**
+ * Compute today's and current month's sales income from Mikhmon `/system/script` records.
+ */
+export function computeIncomeSummary(
+  scripts: { name?: string }[],
+  clockDate: string,
+): {
+  today: number;
+  todayCount: number;
+  month: number;
+  monthCount: number;
+} {
+  const normalizedDate = clockDate.trim().toLowerCase();
+  let today = 0;
+  let todayCount = 0;
+  let month = 0;
+  let monthCount = 0;
+
+  for (const s of scripts) {
+    const parts = (s.name || "").split("-|-");
+    const price = parseFloat(parts[3] || "0") || 0;
+    const recordDate = (parts[0] || "").trim().toLowerCase();
+    month += price;
+    monthCount++;
+    if (normalizedDate && recordDate === normalizedDate) {
+      today += price;
+      todayCount++;
+    }
+  }
+
+  return { today, todayCount, month, monthCount };
+}
+
+export function formatUsersAsScript(
+  users: {
+    name: string;
+    password?: string;
+    profile: string;
+    server?: string;
+    comment?: string;
+    "limit-uptime"?: string;
+    "limit-bytes-total"?: string;
+  }[],
+): string {
+  const lines = ["/ip hotspot user"];
+  for (const u of users) {
+    const attrs = [
+      `name="${u.name}"`,
+      `password="${u.password || ""}"`,
+      `profile="${u.profile}"`,
+    ];
+    if (u.server && u.server !== "all") attrs.push(`server="${u.server}"`);
+    if (u.comment) attrs.push(`comment="${u.comment}"`);
+    if (u["limit-uptime"]) attrs.push(`limit-uptime="${u["limit-uptime"]}"`);
+    if (u["limit-bytes-total"]) {
+      attrs.push(`limit-bytes-total="${u["limit-bytes-total"]}"`);
+    }
+    lines.push(`add ${attrs.join(" ")}`);
+  }
+  return lines.join("\n");
+}
+
+function csvCell(val: string | undefined): string {
+  const raw = val || "";
+  if (/[",\n\r]/.test(raw)) {
+    return `"${raw.replace(/"/g, '""')}"`;
+  }
+  return raw;
+}
+
+export function formatUsersAsCsv(
+  users: {
+    name: string;
+    password?: string;
+    profile: string;
+    "limit-uptime"?: string;
+    "limit-bytes-total"?: string;
+    comment?: string;
+  }[],
+): string {
+  const rows = [
+    ["Username", "Password", "Profile", "Time Limit", "Data Limit", "Comment"],
+    ...users.map((u) => [
+      csvCell(u.name),
+      csvCell(u.password),
+      csvCell(u.profile),
+      csvCell(u["limit-uptime"]),
+      csvCell(u["limit-bytes-total"]),
+      csvCell(u.comment),
+    ]),
+  ];
+  return rows.map((r) => r.join(",")).join("\n");
+}

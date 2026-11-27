@@ -38,9 +38,13 @@ export const hotspotUserSchema = z.object({
 export const hotspotUserUpdateSchema = z.object({
   id: z.string().min(1, "User ID is required"),
   action: z.enum(["enable", "disable", "reset"]).optional(),
+  server: z.string().max(100).optional(),
   name: z.string().max(100).optional(),
   password: z.string().max(255).optional(),
   profile: z.string().max(100).optional(),
+  "mac-address": z.string().max(20).optional(),
+  "limit-uptime": z.string().max(50).optional(),
+  "limit-bytes-total": z.string().max(50).optional(),
   comment: z.string().max(255).optional(),
 });
 

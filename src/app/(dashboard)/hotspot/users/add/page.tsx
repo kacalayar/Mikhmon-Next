@@ -86,11 +86,11 @@ export default function AddUserPage() {
       const userMode = formData.name === formData.password ? "vc-" : "up-";
       const comment = formData.comment ? userMode + formData.comment : "";
 
-      const userData: Record<string, string> = {
+      const userData: Record<string, string | boolean> = {
         name: formData.name,
         password: formData.password,
         profile: formData.profile,
-        disabled: "no",
+        disabled: false,
       };
 
       if (formData.server !== "all") {

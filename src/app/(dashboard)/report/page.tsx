@@ -17,6 +17,7 @@ import {
 import { toast } from "sonner";
 import { DataTable } from "@/components/ui/data-table";
 import { DataTableColumnHeader } from "@/components/ui/data-table-column-header";
+import { escapeHtml } from "@/lib/utils";
 
 interface SaleRecord {
   id: string;
@@ -115,6 +116,42 @@ export default function ReportPage() {
     }
   }
 
+  const totalPrice = useMemo(
+    () => sales.reduce((sum, s) => sum + parseInt(s.price || "0"), 0),
+    [sales],
+  );
+
+  function printReport() {
+    const win = window.open("", "_blank");
+    if (!win) {
+      toast.error("Please allow popups to print");
+      return;
+    }
+    const rowsHtml = sales
+      .map(
+        (s, i) => `<tr>
+          <td>${i + 1}</td>
+          <td>${escapeHtml(s.date)}</td>
+          <td>${escapeHtml(s.time)}</td>
+          <td>${escapeHtml(s.username)}</td>
+          <td>${escapeHtml(s.profile)}</td>
+          <td>${escapeHtml(s.comment)}</td>
+          <td style="text-align:right">${escapeHtml(s.price)}</td>
+        </tr>`,
+      )
+      .join("");
+    win.document.write(`<!DOCTYPE html><html><head><title>Selling Report</title>
+      <style>body{font-family:Arial,sans-serif;font-size:12px;padding:16px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #ccc;padding:6px;text-align:left}h2{margin-bottom:8px}</style>
+      </head><body>
+      <h2>Selling Report ${escapeHtml(monthFull[parseInt(monthIdx)])} ${escapeHtml(year)}</h2>
+      <p>Total: Rp ${totalPrice.toLocaleString()} (${sales.length} records)</p>
+      <table><thead><tr><th>Nr</th><th>Date</th><th>Time</th><th>Username</th><th>Profile</th><th>Comment</th><th style="text-align:right">Price</th></tr></thead>
+      <tbody>${rowsHtml}</tbody></table>
+      <script>window.onload=function(){window.print();}</script>
+      </body></html>`);
+    win.document.close();
+  }
+
   function exportToCSV() {
     const rows = [
       ["Nr", "Date", "Time", "Username", "Profile", "Comment", "Price"],
@@ -136,11 +173,6 @@ export default function ReportPage() {
     a.download = `report-${monthNames[parseInt(monthIdx)]}${year}.csv`;
     a.click();
   }
-
-  const totalPrice = useMemo(
-    () => sales.reduce((sum, s) => sum + parseInt(s.price || "0"), 0),
-    [sales],
-  );
   const columns: ColumnDef<SaleRecord>[] = useMemo(
     () => [
       {
@@ -282,6 +314,9 @@ export default function ReportPage() {
             <Button onClick={handleFilter}>Filter</Button>
             <Button variant="outline" onClick={exportToCSV}>
               CSV
+            </Button>
+            <Button variant="outline" onClick={printReport}>
+              Print
             </Button>
             <Button variant="outline" onClick={() => loadSales()}>
               All

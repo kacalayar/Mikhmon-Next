@@ -20,7 +20,12 @@ import {
 import {
   buildProfileScripts,
   parseProfileOnLogin,
+  computeIncomeSummary,
+  isMikhmonCommentExpired,
+  formatUsersAsScript,
+  formatUsersAsCsv,
 } from "../mikhmon-scripts.ts";
+import { escapeHtml } from "../utils.ts";
 
 describe("crypto utilities", () => {
   beforeEach(() => {
@@ -156,5 +161,63 @@ describe("mikhmon profile scripts", () => {
     const built = buildProfileScripts({ name: "NoExp", expMode: "0" });
     assert.equal(built.schedulerEvent, null);
     assert.equal(built.onLogin, "");
+  });
+
+  it("computes today and monthly income from Mikhmon sales scripts", () => {
+    const summary = computeIncomeSummary(
+      [
+        { name: "nov/27/2026-|-10:00:00-|-u1-|-5000-|-ip-|-mac-|-1h-|-p1-|-" },
+        { name: "nov/27/2026-|-11:00:00-|-u2-|-3000-|-ip-|-mac-|-1h-|-p1-|-" },
+        { name: "nov/26/2026-|-09:00:00-|-u3-|-10000-|-ip-|-mac-|-1d-|-p2-|-" },
+      ],
+      "nov/27/2026",
+    );
+    assert.deepEqual(summary, {
+      today: 8000,
+      todayCount: 2,
+      month: 18000,
+      monthCount: 3,
+    });
+  });
+
+  it("detects expired Mikhmon user comments accurately", () => {
+    assert.equal(
+      isMikhmonCommentExpired(
+        "nov/27/2026 09:00:00",
+        "nov/27/2026",
+        "10:00:00",
+      ),
+      true,
+    );
+    assert.equal(
+      isMikhmonCommentExpired(
+        "nov/27/2026 12:00:00",
+        "nov/27/2026",
+        "10:00:00",
+      ),
+      false,
+    );
+    assert.equal(
+      isMikhmonCommentExpired("vc-123-11.27.26", "nov/27/2026", "10:00:00"),
+      false,
+    );
+  });
+
+  it("formats users as RouterOS script and RFC-4180 CSV and escapes HTML", () => {
+    const script = formatUsersAsScript([
+      { name: "u1", password: "p1", profile: "1h", comment: "batch1" },
+    ]);
+    assert.ok(script.startsWith("/ip hotspot user\nadd "));
+    assert.ok(script.includes('name="u1"'));
+
+    const csv = formatUsersAsCsv([
+      { name: "u1", password: "p1", profile: "1h", comment: 'a,"b"' },
+    ]);
+    assert.ok(csv.includes('"a,""b"""'));
+
+    assert.equal(
+      escapeHtml('<script>"test"</script>'),
+      "&lt;script&gt;&quot;test&quot;&lt;/script&gt;",
+    );
   });
 });
