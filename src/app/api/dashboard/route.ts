@@ -57,12 +57,23 @@ export async function GET(request: Request) {
           ? `${months[parseInt(v7Match[2], 10) - 1] || ""}${v7Match[1]}`
           : "";
 
+      const liveReport = routerCfg?.liveReport !== false;
       let income = { today: 0, todayCount: 0, month: 0, monthCount: 0 };
-      if (ownerFilter) {
+      if (liveReport && ownerFilter) {
         const salesScripts = await client
           .write<{ name?: string }>("/system/script/print", [
-            `?owner=${ownerFilter}`,
+            "?comment=mikhmon",
           ])
+          .then((list) =>
+            list.filter((s) => {
+              const row = s as Record<string, string>;
+              if (row.owner === ownerFilter) return true;
+              if (v7Match && row.name) {
+                return row.name.startsWith(`${v7Match[1]}-${v7Match[2]}-`);
+              }
+              return false;
+            }),
+          )
           .catch(() => []);
         income = computeIncomeSummary(salesScripts, clockDate);
       }
@@ -88,6 +99,9 @@ export async function GET(request: Request) {
             totalUsers: users.length,
             interfaces: interfaces || [],
             currency: routerCfg?.currency || session.currency || "Rp",
+            autoReload: routerCfg?.autoReload ?? 10,
+            liveReport,
+            timezone: routerCfg?.timezone || "Asia/Jakarta",
             income,
           },
         },

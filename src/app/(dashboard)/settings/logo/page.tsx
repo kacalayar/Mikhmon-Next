@@ -35,7 +35,22 @@ export default function LogoSettingsPage() {
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data?.data?.identity) {
-          setSessionName(String(data.data.identity).replace(/[^a-zA-Z0-9_-]/g, "_"));
+          setSessionName(
+            String(data.data.identity).replace(/[^a-zA-Z0-9_-]/g, "_"),
+          );
+        }
+      })
+      .catch(() => {});
+
+    fetch("/api/settings/assets")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.success && Array.isArray(data.data?.logos)) {
+          setLogos(data.data.logos);
+          localStorage.setItem(
+            LOGO_STORAGE_KEY,
+            JSON.stringify(data.data.logos),
+          );
         }
       })
       .catch(() => {});
@@ -88,6 +103,15 @@ export default function LogoSettingsPage() {
       ];
       localStorage.setItem(LOGO_STORAGE_KEY, JSON.stringify(nextLogos));
       setLogos(nextLogos);
+      await fetch("/api/settings/assets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "logo",
+          name: selectedFile.name,
+          url: dataUrl,
+        }),
+      }).catch(() => {});
 
       toast.success(`Logo ${selectedFile.name} uploaded successfully`);
       setSelectedFile(null);
@@ -103,12 +127,16 @@ export default function LogoSettingsPage() {
     window.open(logo.url, "_blank", "width=300,height=300");
   }
 
-  function handleDelete(logoName: string) {
+  async function handleDelete(logoName: string) {
     if (!confirm(`Sure to delete ${logoName}?`)) return;
 
     const nextLogos = logos.filter((l) => l.name !== logoName);
     localStorage.setItem(LOGO_STORAGE_KEY, JSON.stringify(nextLogos));
     setLogos(nextLogos);
+    await fetch(
+      `/api/settings/assets?logo=${encodeURIComponent(logoName)}`,
+      { method: "DELETE" },
+    ).catch(() => {});
     toast.success(`Logo ${logoName} deleted`);
   }
 

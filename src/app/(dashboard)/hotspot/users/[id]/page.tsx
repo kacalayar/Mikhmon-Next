@@ -10,7 +10,9 @@ import {
   EyeOff,
   RotateCcw,
   Trash2,
+  Share2,
 } from "lucide-react";
+import { shareVoucherWhatsApp } from "@/components/print";
 import { FormSkeleton } from "@/components/ui/page-skeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -245,6 +247,22 @@ export default function EditUserPage({
                   >
                     <RotateCcw className="mr-1 h-4 w-4" />
                     Reset Counters
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      shareVoucherWhatsApp({
+                        username: formData.name,
+                        password: formData.password,
+                        profile: formData.profile,
+                        timeLimit: formData.timeLimit || undefined,
+                      })
+                    }
+                  >
+                    <Share2 className="mr-1 h-4 w-4" />
+                    WhatsApp
                   </Button>
                   <Button
                     type="button"

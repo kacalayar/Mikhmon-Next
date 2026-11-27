@@ -2,7 +2,15 @@
 
 import { useEffect, useState, useMemo, useCallback } from "react";
 import { ColumnDef } from "@tanstack/react-table";
-import { Users, Trash2, Lock, Unlock, Printer, QrCode } from "lucide-react";
+import {
+  Users,
+  Trash2,
+  Lock,
+  Unlock,
+  Printer,
+  QrCode,
+  Bluetooth,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -16,7 +24,11 @@ import { toast } from "sonner";
 import { DataTable } from "@/components/ui/data-table";
 import { DataTableColumnHeader } from "@/components/ui/data-table-column-header";
 import { PageSkeleton } from "@/components/ui/page-skeleton";
-import { printVouchers, VoucherData } from "@/components/print";
+import {
+  printVouchers,
+  printVouchersBluetooth,
+  VoucherData,
+} from "@/components/print";
 import {
   parseProfileOnLogin,
   formatUsersAsCsv,
@@ -720,6 +732,27 @@ export default function HotspotUsersPage() {
                 >
                   <QrCode className="mr-1 h-4 w-4" />
                   QR
+                </Button>
+                <Button
+                  onClick={() => {
+                    const targetUsers =
+                      selectedUsers.length > 0 ? selectedUsers : filteredUsers;
+                    if (targetUsers.length === 0) {
+                      toast.warning("No users to print");
+                      return;
+                    }
+                    printVouchersBluetooth(
+                      targetUsers.map((u) =>
+                        userToVoucher(u, profileMap, dnsName, currency),
+                      ),
+                      { routerName, dnsName },
+                    );
+                  }}
+                  variant="outline"
+                  size="sm"
+                >
+                  <Bluetooth className="mr-1 h-4 w-4" />
+                  BT
                 </Button>
                 {selectedComment !== "all" && (
                   <Button

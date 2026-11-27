@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { FileText, Save, Eye } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -143,15 +143,38 @@ export default function TemplateEditorPage() {
   );
   const [code, setCode] = useState(() => loadSavedTemplates().default || TPL_DEFAULT);
 
+  useEffect(() => {
+    fetch("/api/settings/assets")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.success && data.data?.templates) {
+          const merged = { ...TEMPLATES, ...data.data.templates };
+          setSavedTemplates(merged);
+          localStorage.setItem(TEMPLATE_STORAGE_KEY, JSON.stringify(merged));
+          setCode(merged[template] || TPL_DEFAULT);
+        }
+      })
+      .catch(() => {});
+  }, [template]);
+
   function handleTemplateChange(value: string) {
     setTemplate(value);
     setCode(savedTemplates[value] || TEMPLATES[value] || TPL_DEFAULT);
   }
 
-  function handleSave() {
+  async function handleSave() {
     const updated = { ...savedTemplates, [template]: code };
     setSavedTemplates(updated);
     localStorage.setItem(TEMPLATE_STORAGE_KEY, JSON.stringify(updated));
+    try {
+      await fetch("/api/settings/assets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "template", key: template, code }),
+      });
+    } catch {
+      // Fallback to localStorage only on read-only hosts
+    }
     toast.success("Template saved successfully");
   }
 

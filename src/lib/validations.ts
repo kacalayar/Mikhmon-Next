@@ -11,6 +11,8 @@ export const routerSchema = z.object({
   dnsName: z.string().max(255).optional(),
   currency: z.string().max(10).default("Rp"),
   autoReload: z.coerce.number().int().min(0).max(3600).default(10),
+  liveReport: z.boolean().default(true),
+  timezone: z.string().max(64).default("Asia/Jakarta"),
 });
 
 export const routerUpdateSchema = routerSchema.partial();

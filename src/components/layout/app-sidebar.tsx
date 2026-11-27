@@ -53,6 +53,7 @@
    CollapsibleTrigger,
  } from "@/components/ui/collapsible";
  import { APP_NAME, APP_VERSION } from "@/lib/constants";
+import { usePreferences } from "@/components/providers";
  
  type MenuItem = {
    title: string;
@@ -128,6 +129,7 @@
  
  export function AppSidebar() {
    const pathname = usePathname();
+  const { t } = usePreferences();
  
    return (
      <Sidebar>
@@ -148,7 +150,7 @@
                        <CollapsibleTrigger asChild>
                          <SidebarMenuButton>
                            <item.icon className="h-4 w-4" />
-                           <span>{item.title}</span>
+                           <span>{t(item.title)}</span>
                            <ChevronDown className="ml-auto h-4 w-4 transition-transform group-data-[state=open]/collapsible:rotate-180" />
                          </SidebarMenuButton>
                        </CollapsibleTrigger>
@@ -159,7 +161,7 @@
                                <SidebarMenuSubButton asChild isActive={pathname === subItem.href}>
                                  <Link href={subItem.href}>
                                    <subItem.icon className="h-4 w-4" />
-                                   <span>{subItem.title}</span>
+                                   <span>{t(subItem.title)}</span>
                                  </Link>
                                </SidebarMenuSubButton>
                              </SidebarMenuSubItem>
@@ -173,7 +175,7 @@
                      <SidebarMenuButton asChild isActive={pathname === item.href}>
                        <Link href={item.href!}>
                          <item.icon className="h-4 w-4" />
-                         <span>{item.title}</span>
+                         <span>{t(item.title)}</span>
                        </Link>
                      </SidebarMenuButton>
                    </SidebarMenuItem>

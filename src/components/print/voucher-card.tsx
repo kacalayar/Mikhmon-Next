@@ -280,3 +280,63 @@ export function printVouchers(
   `);
   printWindow.document.close();
 }
+
+/**
+ * Print vouchers via Android Bluetooth Print app (my.bluetoothprint.scheme://)
+ */
+export function printVouchersBluetooth(
+  vouchers: VoucherData[],
+  options: PrintOptions = {},
+) {
+  const { routerName = "Hotspot", dnsName = "hotspot.local" } = options;
+  const payload = vouchers.map((v) => ({
+    type: 0,
+    content: [
+      `=== ${routerName} ===`,
+      `Profile : ${v.profile}`,
+      `User    : ${v.username}`,
+      v.password ? `Pass    : ${v.password}` : null,
+      v.validity ? `Valid   : ${v.validity}` : null,
+      v.timeLimit ? `Limit   : ${v.timeLimit}` : null,
+      v.dataLimit ? `Data    : ${v.dataLimit}` : null,
+      v.price ? `Price   : ${v.price}` : null,
+      `Login   : http://${dnsName}`,
+      "------------------------",
+    ]
+      .filter(Boolean)
+      .join("\n"),
+    bold: 0,
+    align: 0,
+    format: 0,
+  }));
+
+  const url = `my.bluetoothprint.scheme://${encodeURIComponent(JSON.stringify(payload))}`;
+  window.location.href = url;
+}
+
+/**
+ * Share a voucher directly via WhatsApp (wa.me)
+ */
+export function shareVoucherWhatsApp(
+  voucher: VoucherData,
+  options: PrintOptions = {},
+) {
+  const { routerName = "Hotspot", dnsName = "hotspot.local" } = options;
+  const lines = [
+    `*${routerName}*`,
+    `Profile: ${voucher.profile}`,
+    `Username: *${voucher.username}*`,
+    voucher.password ? `Password: *${voucher.password}*` : null,
+    voucher.validity ? `Validity: ${voucher.validity}` : null,
+    voucher.timeLimit ? `Time Limit: ${voucher.timeLimit}` : null,
+    voucher.dataLimit ? `Data Limit: ${voucher.dataLimit}` : null,
+    voucher.price ? `Price: ${voucher.price}` : null,
+    `Login: http://${dnsName}/login?username=${encodeURIComponent(voucher.username)}&password=${encodeURIComponent(voucher.password || "")}`,
+  ].filter(Boolean);
+
+  window.open(
+    `https://wa.me/?text=${encodeURIComponent(lines.join("\n"))}`,
+    "_blank",
+    "noopener,noreferrer",
+  );
+}

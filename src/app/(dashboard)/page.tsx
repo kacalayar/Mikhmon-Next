@@ -42,6 +42,9 @@ interface DashboardStats {
   totalUsers: number;
   interfaces: string[];
   currency: string;
+  autoReload?: number;
+  liveReport?: boolean;
+  timezone?: string;
   income?: {
     today: number;
     todayCount: number;
@@ -89,6 +92,8 @@ export default function DashboardPage() {
   const [error, setError] = useState<string | null>(null);
   const [selectedInterface, setSelectedInterface] = useState<string>("");
 
+  const reloadMs = Math.max(5, stats?.autoReload ?? 10) * 1000;
+
   useEffect(() => {
     let active = true;
     const loadDashboard = async () => {
@@ -132,14 +137,14 @@ export default function DashboardPage() {
 
     loadDashboard();
     loadLogs();
-    const dashInterval = setInterval(loadDashboard, 10000);
+    const dashInterval = setInterval(loadDashboard, reloadMs);
     const logInterval = setInterval(loadLogs, 30000);
     return () => {
       active = false;
       clearInterval(dashInterval);
       clearInterval(logInterval);
     };
-  }, [router, selectedInterface]);
+  }, [router, selectedInterface, reloadMs]);
 
   useEffect(() => {
     if (!selectedInterface) return;
@@ -491,23 +496,29 @@ export default function DashboardPage() {
         </div>
 
         <div className="space-y-4">
-          <Link href="/report" className="block rounded-lg border bg-card p-4 transition-colors hover:bg-muted/50">
-            <div className="flex items-start gap-3">
-              <DollarSign className="mt-1 h-8 w-8 text-primary" />
-              <div className="text-sm">
-                <p className="font-medium">Income</p>
-                <p>
-                  Today ({stats.income?.todayCount ?? 0} vcr): {stats.currency}{" "}
-                  {(stats.income?.today ?? 0).toLocaleString()}
-                </p>
-                <p>
-                  This Month ({stats.income?.monthCount ?? 0} vcr):{" "}
-                  {stats.currency}{" "}
-                  {(stats.income?.month ?? 0).toLocaleString()}
-                </p>
+          {stats.liveReport !== false && (
+            <Link
+              href="/report"
+              className="block rounded-lg border bg-card p-4 transition-colors hover:bg-muted/50"
+            >
+              <div className="flex items-start gap-3">
+                <DollarSign className="mt-1 h-8 w-8 text-primary" />
+                <div className="text-sm">
+                  <p className="font-medium">Income</p>
+                  <p>
+                    Today ({stats.income?.todayCount ?? 0} vcr):{" "}
+                    {stats.currency}{" "}
+                    {(stats.income?.today ?? 0).toLocaleString()}
+                  </p>
+                  <p>
+                    This Month ({stats.income?.monthCount ?? 0} vcr):{" "}
+                    {stats.currency}{" "}
+                    {(stats.income?.month ?? 0).toLocaleString()}
+                  </p>
+                </div>
               </div>
-            </div>
-          </Link>
+            </Link>
+          )}
 
           <Card>
             <CardHeader className="pb-2">

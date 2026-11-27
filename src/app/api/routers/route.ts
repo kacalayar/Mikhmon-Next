@@ -97,6 +97,8 @@ export async function POST(request: Request) {
       dnsName: validatedData.dnsName || "",
       currency: validatedData.currency,
       autoReload: validatedData.autoReload,
+      liveReport: validatedData.liveReport,
+      timezone: validatedData.timezone,
     });
 
     // Don't expose password in response

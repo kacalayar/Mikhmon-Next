@@ -9,6 +9,8 @@ export interface MikrotikRouter {
   dnsName: string;
   currency: string;
   autoReload: number;
+  liveReport?: boolean;
+  timezone?: string;
   createdAt: string;
   updatedAt: string;
 }
