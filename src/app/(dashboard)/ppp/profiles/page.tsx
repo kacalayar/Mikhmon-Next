@@ -32,6 +32,7 @@ interface PPPProfile {
 export default function PPPProfilesPage() {
   const [profiles, setProfiles] = useState<PPPProfile[]>([]);
   const [loading, setLoading] = useState(true);
+  const [reloadKey, setReloadKey] = useState(0);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
@@ -42,24 +43,30 @@ export default function PPPProfilesPage() {
     "session-timeout": "",
   });
 
-  async function loadProfiles() {
+  const loadProfiles = useCallback(() => {
     setLoading(true);
-    try {
-      const res = await fetch("/api/ppp/profiles");
-      const data = await res.json();
-      if (data.success) {
-        setProfiles(data.data);
-      }
-    } catch (error) {
-      console.error("Failed to load profiles:", error);
-    } finally {
-      setLoading(false);
-    }
-  }
+    setReloadKey((k) => k + 1);
+  }, []);
 
   useEffect(() => {
-    loadProfiles();
-  }, []);
+    let active = true;
+    (async () => {
+      try {
+        const res = await fetch("/api/ppp/profiles");
+        const data = await res.json();
+        if (active && data.success) {
+          setProfiles(data.data);
+        }
+      } catch (error) {
+        console.error("Failed to load profiles:", error);
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [reloadKey]);
 
   const handleDelete = useCallback(async (id: string, name: string) => {
     if (!confirm(`Delete PPP profile "${name}"?`)) return;
@@ -78,7 +85,7 @@ export default function PPPProfilesPage() {
     } catch {
       toast.error("Failed to delete profile");
     }
-  }, []);
+  }, [loadProfiles]);
 
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault();

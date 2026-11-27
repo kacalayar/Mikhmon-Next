@@ -70,40 +70,49 @@ export default function QuickPrintListPage() {
     comment: "",
   });
 
-  async function loadPackages() {
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const loadPackages = useCallback(() => {
     setLoading(true);
-    try {
-      const [packagesRes, profilesRes, serversRes] = await Promise.all([
-        fetch("/api/quick-print"),
-        fetch("/api/hotspot/profiles"),
-        fetch("/api/hotspot/servers"),
-      ]);
-
-      const [packagesData, profilesData, serversData] = await Promise.all([
-        packagesRes.json(),
-        profilesRes.json(),
-        serversRes.json(),
-      ]);
-
-      if (packagesData.success) {
-        setPackages(packagesData.data);
-      }
-      if (profilesData.success) {
-        setProfiles(profilesData.data);
-      }
-      if (serversData.success) {
-        setServers(serversData.data);
-      }
-    } catch (error) {
-      console.error("Failed to load packages:", error);
-    } finally {
-      setLoading(false);
-    }
-  }
+    setReloadKey((k) => k + 1);
+  }, []);
 
   useEffect(() => {
-    loadPackages();
-  }, []);
+    let active = true;
+    (async () => {
+      try {
+        const [packagesRes, profilesRes, serversRes] = await Promise.all([
+          fetch("/api/quick-print"),
+          fetch("/api/hotspot/profiles"),
+          fetch("/api/hotspot/servers"),
+        ]);
+
+        const [packagesData, profilesData, serversData] = await Promise.all([
+          packagesRes.json(),
+          profilesRes.json(),
+          serversRes.json(),
+        ]);
+
+        if (!active) return;
+        if (packagesData.success) {
+          setPackages(packagesData.data);
+        }
+        if (profilesData.success) {
+          setProfiles(profilesData.data);
+        }
+        if (serversData.success) {
+          setServers(serversData.data);
+        }
+      } catch (error) {
+        console.error("Failed to load packages:", error);
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [reloadKey]);
 
   const handleDelete = useCallback(async (id: string, name: string) => {
     if (!confirm(`Are you sure to delete package (${name})?`)) return;
@@ -124,7 +133,7 @@ export default function QuickPrintListPage() {
       console.error("Failed to delete package:", error);
       toast.error("Failed to delete package");
     }
-  }, []);
+  }, [loadPackages]);
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();

@@ -69,26 +69,40 @@ export default function ReportPage() {
   const [monthIdx, setMonthIdx] = useState(new Date().getMonth().toString());
   const [year, setYear] = useState(new Date().getFullYear().toString());
 
-  async function loadSales(idhr?: string, idbl?: string) {
+  const [filterParams, setFilterParams] = useState<{
+    idhr?: string;
+    idbl?: string;
+    tick: number;
+  }>(() => ({
+    idbl: `${monthNames[new Date().getMonth()]}${new Date().getFullYear()}`,
+    tick: 0,
+  }));
+
+  function loadSales(idhr?: string, idbl?: string) {
     setLoading(true);
-    try {
-      let url = "/api/report/selling";
-      if (idhr) url += `?idhr=${idhr}`;
-      else if (idbl) url += `?idbl=${idbl}`;
-      const res = await fetch(url);
-      const data = await res.json();
-      if (data.success) setSales(data.data);
-    } catch (error) {
-      console.error("Failed to load sales:", error);
-    } finally {
-      setLoading(false);
-    }
+    setFilterParams((prev) => ({ idhr, idbl, tick: prev.tick + 1 }));
   }
 
   useEffect(() => {
-    const idbl = `${monthNames[new Date().getMonth()]}${new Date().getFullYear()}`;
-    loadSales(undefined, idbl);
-  }, []);
+    let active = true;
+    (async () => {
+      try {
+        let url = "/api/report/selling";
+        if (filterParams.idhr) url += `?idhr=${filterParams.idhr}`;
+        else if (filterParams.idbl) url += `?idbl=${filterParams.idbl}`;
+        const res = await fetch(url);
+        const data = await res.json();
+        if (active && data.success) setSales(data.data);
+      } catch (error) {
+        console.error("Failed to load sales:", error);
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [filterParams]);
 
   function handleFilter() {
     if (searchMode === "daily") {

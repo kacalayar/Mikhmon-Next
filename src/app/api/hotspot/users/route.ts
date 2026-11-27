@@ -12,6 +12,14 @@ const bulkHotspotUsersSchema = z.object({
   users: z.array(hotspotUserSchema).min(1).max(500),
 });
 
+const bulkUserIdsSchema = z.object({
+  ids: z.array(z.string().min(1).max(50)).min(1).max(500),
+});
+
+const bulkUserActionSchema = bulkUserIdsSchema.extend({
+  action: z.enum(["enable", "disable", "reset"]),
+});
+
 export async function GET(request: NextRequest) {
   return withRouterClient(
     request,
@@ -123,6 +131,36 @@ export async function PUT(request: NextRequest) {
     "Failed to update user",
     async ({ client, headers }) => {
       const body = await request.json();
+
+      if (body && Array.isArray(body.ids)) {
+        const bulkValidation = validateInput(bulkUserActionSchema, body);
+        if (!bulkValidation.success) {
+          return NextResponse.json(
+            { success: false, error: bulkValidation.error },
+            { status: 400, headers },
+          );
+        }
+
+        const { ids, action } = bulkValidation.data;
+        for (const id of ids) {
+          if (action === "enable") {
+            await client.enableHotspotUser(id);
+          } else if (action === "disable") {
+            await client.disableHotspotUser(id);
+          } else {
+            await client.resetHotspotUser(id);
+          }
+        }
+
+        return NextResponse.json(
+          {
+            success: true,
+            message: `${ids.length} users ${action}d successfully`,
+          },
+          { headers },
+        );
+      }
+
       const validation = validateInput(hotspotUserUpdateSchema, body);
       if (!validation.success) {
         return NextResponse.json(
@@ -166,6 +204,30 @@ export async function DELETE(request: NextRequest) {
       const id = searchParams.get("id");
       const comment = searchParams.get("comment");
       const expired = searchParams.get("expired");
+
+      if (!id && !comment && expired !== "true") {
+        const body = await request.json().catch(() => null);
+        if (body && Array.isArray(body.ids)) {
+          const bulkValidation = validateInput(bulkUserIdsSchema, body);
+          if (!bulkValidation.success) {
+            return NextResponse.json(
+              { success: false, error: bulkValidation.error },
+              { status: 400, headers },
+            );
+          }
+          for (const targetId of bulkValidation.data.ids) {
+            await client.removeHotspotUser(targetId);
+          }
+          return NextResponse.json(
+            {
+              success: true,
+              data: { deletedCount: bulkValidation.data.ids.length },
+              message: `${bulkValidation.data.ids.length} users deleted`,
+            },
+            { headers },
+          );
+        }
+      }
 
       if (comment) {
         const users = await client.getHotspotUsers([`?comment=${comment}`]);

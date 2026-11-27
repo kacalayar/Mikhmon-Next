@@ -52,7 +52,7 @@
    CollapsibleContent,
    CollapsibleTrigger,
  } from "@/components/ui/collapsible";
- import { APP_NAME } from "@/lib/constants";
+ import { APP_NAME, APP_VERSION } from "@/lib/constants";
  
  type MenuItem = {
    title: string;
@@ -184,7 +184,9 @@
          </SidebarGroup>
        </SidebarContent>
        <SidebarFooter className="border-t p-4">
-         <p className="text-xs text-muted-foreground">Mikhmon Next v1.0.0</p>
+         <p className="text-xs text-muted-foreground">
+            {APP_NAME} v{APP_VERSION}
+          </p>
        </SidebarFooter>
      </Sidebar>
    );

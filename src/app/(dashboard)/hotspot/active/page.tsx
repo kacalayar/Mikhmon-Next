@@ -30,7 +30,7 @@ export default function HotspotActivePage() {
   const [activeUsers, setActiveUsers] = useState<HotspotActive[]>([]);
   const [loading, setLoading] = useState(true);
 
-  async function fetchActive() {
+  const fetchActive = useCallback(async () => {
     try {
       const res = await fetch("/api/hotspot/active");
       const data = await res.json();
@@ -42,12 +42,29 @@ export default function HotspotActivePage() {
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
-    fetchActive();
-    const interval = setInterval(fetchActive, 5000);
-    return () => clearInterval(interval);
+    let active = true;
+    const load = async () => {
+      try {
+        const res = await fetch("/api/hotspot/active");
+        const data = await res.json();
+        if (active && data.success) {
+          setActiveUsers(data.data);
+        }
+      } catch (error) {
+        console.error("Failed to fetch active users:", error);
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    load();
+    const interval = setInterval(load, 5000);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
   }, []);
 
   const handleKickUser = useCallback(async (id: string) => {
@@ -67,7 +84,7 @@ export default function HotspotActivePage() {
       console.error("Failed to kick user:", error);
       toast.error("Failed to disconnect user");
     }
-  }, []);
+  }, [fetchActive]);
 
   const columns: ColumnDef<HotspotActive>[] = useMemo(
     () => [

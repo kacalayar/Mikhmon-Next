@@ -43,6 +43,7 @@ export default function PPPSecretsPage() {
   const [secrets, setSecrets] = useState<PPPSecret[]>([]);
   const [profiles, setProfiles] = useState<{ name: string }[]>([]);
   const [loading, setLoading] = useState(true);
+  const [reloadKey, setReloadKey] = useState(0);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
@@ -55,29 +56,36 @@ export default function PPPSecretsPage() {
     comment: "",
   });
 
-  async function refreshSecrets() {
+  const refreshSecrets = useCallback(() => {
     setLoading(true);
-    try {
-      const [secRes, profRes] = await Promise.all([
-        fetch("/api/ppp/secrets"),
-        fetch("/api/ppp/profiles"),
-      ]);
-      const [secData, profData] = await Promise.all([
-        secRes.json(),
-        profRes.json(),
-      ]);
-      if (secData.success) setSecrets(secData.data);
-      if (profData.success) setProfiles(profData.data);
-    } catch (error) {
-      console.error("Failed to refresh secrets:", error);
-    } finally {
-      setLoading(false);
-    }
-  }
+    setReloadKey((k) => k + 1);
+  }, []);
 
   useEffect(() => {
-    refreshSecrets();
-  }, []);
+    let active = true;
+    (async () => {
+      try {
+        const [secRes, profRes] = await Promise.all([
+          fetch("/api/ppp/secrets"),
+          fetch("/api/ppp/profiles"),
+        ]);
+        const [secData, profData] = await Promise.all([
+          secRes.json(),
+          profRes.json(),
+        ]);
+        if (!active) return;
+        if (secData.success) setSecrets(secData.data);
+        if (profData.success) setProfiles(profData.data);
+      } catch (error) {
+        console.error("Failed to refresh secrets:", error);
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [reloadKey]);
 
   const handleDelete = useCallback(async (id: string, name: string) => {
     if (!confirm(`Are you sure to delete secret (${name})?`)) return;
@@ -97,7 +105,7 @@ export default function PPPSecretsPage() {
     } catch {
       toast.error("Failed to delete secret");
     }
-  }, []);
+  }, [refreshSecrets]);
 
   const handleToggle = useCallback(async (id: string, disabled: string) => {
     const action = disabled === "true" ? "enable" : "disable";
@@ -117,7 +125,7 @@ export default function PPPSecretsPage() {
     } catch {
       toast.error("Action failed");
     }
-  }, []);
+  }, [refreshSecrets]);
 
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault();

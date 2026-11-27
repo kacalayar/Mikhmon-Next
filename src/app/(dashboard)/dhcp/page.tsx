@@ -25,25 +25,32 @@ interface DhcpLease {
 export default function DHCPPage() {
   const [leases, setLeases] = useState<DhcpLease[]>([]);
   const [loading, setLoading] = useState(true);
+  const [reloadKey, setReloadKey] = useState(0);
 
-  async function loadLeases() {
+  function loadLeases() {
     setLoading(true);
-    try {
-      const res = await fetch("/api/dhcp/leases");
-      const data = await res.json();
-      if (data.success) {
-        setLeases(data.data);
-      }
-    } catch (error) {
-      console.error("Failed to load DHCP leases:", error);
-    } finally {
-      setLoading(false);
-    }
+    setReloadKey((k) => k + 1);
   }
 
   useEffect(() => {
-    loadLeases();
-  }, []);
+    let active = true;
+    (async () => {
+      try {
+        const res = await fetch("/api/dhcp/leases");
+        const data = await res.json();
+        if (active && data.success) {
+          setLeases(data.data);
+        }
+      } catch (error) {
+        console.error("Failed to load DHCP leases:", error);
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [reloadKey]);
 
   const columns: ColumnDef<DhcpLease>[] = useMemo(
     () => [

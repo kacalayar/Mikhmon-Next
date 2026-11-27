@@ -1,7 +1,7 @@
 // Application Constants
 
 export const APP_NAME = "Mikhmon Next";
-export const APP_VERSION = "1.0.0";
+export const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION || "0.0.0";
 
 // RouterOS API default settings
 export const ROUTEROS_DEFAULT_PORT = 8728;

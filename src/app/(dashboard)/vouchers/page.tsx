@@ -33,49 +33,53 @@ const COLORS = [
 export default function VouchersPage() {
   const [profileCounts, setProfileCounts] = useState<ProfileCount[]>([]);
   const [loading, setLoading] = useState(true);
+  const [reloadKey, setReloadKey] = useState(0);
 
-  async function loadVouchers() {
+  function loadVouchers() {
     setLoading(true);
-    try {
-      const [usersRes, profilesRes] = await Promise.all([
-        fetch("/api/hotspot/users"),
-        fetch("/api/hotspot/profiles"),
-      ]);
-
-      const [usersData, profilesData] = await Promise.all([
-        usersRes.json(),
-        profilesRes.json(),
-      ]);
-
-      if (usersData.success && profilesData.success) {
-        const users = usersData.data;
-        const profiles = profilesData.data;
-
-        // Count total users
-        const allCount = users.length;
-
-        // Count users per profile
-        const counts: ProfileCount[] = [{ profile: "all", count: allCount }];
-
-        profiles.forEach((profile: { name: string }) => {
-          const count = users.filter(
-            (user: { profile: string }) => user.profile === profile.name,
-          ).length;
-          counts.push({ profile: profile.name, count });
-        });
-
-        setProfileCounts(counts);
-      }
-    } catch (error) {
-      console.error("Failed to load vouchers:", error);
-    } finally {
-      setLoading(false);
-    }
+    setReloadKey((k) => k + 1);
   }
 
   useEffect(() => {
-    loadVouchers();
-  }, []);
+    let active = true;
+    (async () => {
+      try {
+        const [usersRes, profilesRes] = await Promise.all([
+          fetch("/api/hotspot/users"),
+          fetch("/api/hotspot/profiles"),
+        ]);
+
+        const [usersData, profilesData] = await Promise.all([
+          usersRes.json(),
+          profilesRes.json(),
+        ]);
+
+        if (active && usersData.success && profilesData.success) {
+          const users = usersData.data;
+          const profiles = profilesData.data;
+          const counts: ProfileCount[] = [
+            { profile: "all", count: users.length },
+          ];
+
+          profiles.forEach((profile: { name: string }) => {
+            const count = users.filter(
+              (user: { profile: string }) => user.profile === profile.name,
+            ).length;
+            counts.push({ profile: profile.name, count });
+          });
+
+          setProfileCounts(counts);
+        }
+      } catch (error) {
+        console.error("Failed to load vouchers:", error);
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [reloadKey]);
 
   if (loading) {
     return (

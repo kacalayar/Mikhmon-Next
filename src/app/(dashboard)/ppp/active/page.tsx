@@ -21,25 +21,32 @@ interface PPPActive {
 export default function PPPActivePage() {
   const [active, setActive] = useState<PPPActive[]>([]);
   const [loading, setLoading] = useState(true);
+  const [reloadKey, setReloadKey] = useState(0);
 
-  async function refreshActive() {
+  const refreshActive = useCallback(() => {
     setLoading(true);
-    try {
-      const res = await fetch("/api/ppp/active");
-      const data = await res.json();
-      if (data.success) {
-        setActive(data.data);
-      }
-    } catch (error) {
-      console.error("Failed to refresh active:", error);
-    } finally {
-      setLoading(false);
-    }
-  }
+    setReloadKey((k) => k + 1);
+  }, []);
 
   useEffect(() => {
-    refreshActive();
-  }, []);
+    let mounted = true;
+    (async () => {
+      try {
+        const res = await fetch("/api/ppp/active");
+        const data = await res.json();
+        if (mounted && data.success) {
+          setActive(data.data);
+        }
+      } catch (error) {
+        console.error("Failed to refresh active:", error);
+      } finally {
+        if (mounted) setLoading(false);
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, [reloadKey]);
 
   const handleDisconnect = useCallback(async (id: string, name: string) => {
     if (!confirm(`Disconnect PPP session "${name}"?`)) return;
@@ -57,7 +64,7 @@ export default function PPPActivePage() {
     } catch {
       toast.error("Failed to disconnect");
     }
-  }, []);
+  }, [refreshActive]);
 
   const columns: ColumnDef<PPPActive>[] = useMemo(
     () => [

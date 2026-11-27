@@ -41,6 +41,7 @@ interface IPBinding {
 export default function IPBindingPage() {
   const [bindings, setBindings] = useState<IPBinding[]>([]);
   const [loading, setLoading] = useState(true);
+  const [reloadKey, setReloadKey] = useState(0);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
@@ -52,23 +53,29 @@ export default function IPBindingPage() {
     comment: "",
   });
 
-  async function refreshBindings() {
-    try {
-      const res = await fetch("/api/hotspot/ip-binding");
-      const data = await res.json();
-      if (data.success) {
-        setBindings(data.data);
-      }
-    } catch (error) {
-      console.error("Failed to refresh bindings:", error);
-    } finally {
-      setLoading(false);
-    }
-  }
+  const refreshBindings = useCallback(() => {
+    setReloadKey((k) => k + 1);
+  }, []);
 
   useEffect(() => {
-    refreshBindings();
-  }, []);
+    let active = true;
+    (async () => {
+      try {
+        const res = await fetch("/api/hotspot/ip-binding");
+        const data = await res.json();
+        if (active && data.success) {
+          setBindings(data.data);
+        }
+      } catch (error) {
+        console.error("Failed to refresh bindings:", error);
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [reloadKey]);
 
   const handleDeleteBinding = useCallback(async (id: string, mac: string) => {
     if (!confirm(`Are you sure to delete (${mac})?`)) return;
@@ -89,7 +96,7 @@ export default function IPBindingPage() {
       console.error("Failed to delete binding:", error);
       toast.error("Failed to delete binding");
     }
-  }, []);
+  }, [refreshBindings]);
 
   const handleToggleBinding = useCallback(
     async (id: string, currentStatus: string) => {
@@ -113,7 +120,7 @@ export default function IPBindingPage() {
         toast.error("Action failed");
       }
     },
-    [],
+    [refreshBindings],
   );
 
   const columns: ColumnDef<IPBinding>[] = useMemo(

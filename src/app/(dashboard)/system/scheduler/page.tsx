@@ -35,6 +35,7 @@ interface Scheduler {
 export default function SchedulerPage() {
   const [schedulers, setSchedulers] = useState<Scheduler[]>([]);
   const [loading, setLoading] = useState(true);
+  const [reloadKey, setReloadKey] = useState(0);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
@@ -45,24 +46,30 @@ export default function SchedulerPage() {
     comment: "",
   });
 
-  async function refreshSchedulers() {
+  const refreshSchedulers = useCallback(() => {
     setLoading(true);
-    try {
-      const res = await fetch("/api/system/scheduler");
-      const data = await res.json();
-      if (data.success) {
-        setSchedulers(data.data);
-      }
-    } catch (error) {
-      console.error("Failed to refresh schedulers:", error);
-    } finally {
-      setLoading(false);
-    }
-  }
+    setReloadKey((k) => k + 1);
+  }, []);
 
   useEffect(() => {
-    refreshSchedulers();
-  }, []);
+    let active = true;
+    (async () => {
+      try {
+        const res = await fetch("/api/system/scheduler");
+        const data = await res.json();
+        if (active && data.success) {
+          setSchedulers(data.data);
+        }
+      } catch (error) {
+        console.error("Failed to refresh schedulers:", error);
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [reloadKey]);
 
   const handleDelete = useCallback(async (id: string, name: string) => {
     if (!confirm(`Are you sure to delete scheduler (${name})?`)) return;
@@ -85,7 +92,7 @@ export default function SchedulerPage() {
     } catch {
       toast.error("Failed to delete scheduler");
     }
-  }, []);
+  }, [refreshSchedulers]);
 
   const handleToggle = useCallback(async (id: string, disabled: string) => {
     const action = disabled === "true" ? "enable" : "disable";
@@ -105,7 +112,7 @@ export default function SchedulerPage() {
     } catch {
       toast.error("Failed to update scheduler");
     }
-  }, []);
+  }, [refreshSchedulers]);
 
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault();

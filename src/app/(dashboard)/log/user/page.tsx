@@ -17,25 +17,32 @@ interface LogEntry {
 export default function UserLogPage() {
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [reloadKey, setReloadKey] = useState(0);
 
-  async function refreshLogs() {
+  function refreshLogs() {
     setLoading(true);
-    try {
-      const res = await fetch("/api/logs?topics=account");
-      const data = await res.json();
-      if (data.success) {
-        setLogs(data.data.reverse());
-      }
-    } catch (error) {
-      console.error("Failed to refresh logs:", error);
-    } finally {
-      setLoading(false);
-    }
+    setReloadKey((k) => k + 1);
   }
 
   useEffect(() => {
-    refreshLogs();
-  }, []);
+    let active = true;
+    (async () => {
+      try {
+        const res = await fetch("/api/logs?topics=account");
+        const data = await res.json();
+        if (active && data.success) {
+          setLogs(data.data.reverse());
+        }
+      } catch (error) {
+        console.error("Failed to refresh logs:", error);
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [reloadKey]);
 
   const columns: ColumnDef<LogEntry>[] = useMemo(
     () => [

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -89,81 +89,85 @@ export default function DashboardPage() {
   const [error, setError] = useState<string | null>(null);
   const [selectedInterface, setSelectedInterface] = useState<string>("");
 
-  const fetchDashboard = useCallback(async () => {
-    try {
-      const res = await fetch("/api/dashboard");
-      if (res.status === 401) {
-        router.push("/sessions");
-        return;
-      }
-      const data = await res.json();
-      if (data.success) {
-        setStats(data.data);
-        if (!selectedInterface && data.data.interfaces?.length > 0) {
-          setSelectedInterface(data.data.interfaces[0]);
-        }
-        setError(null);
-      } else {
-        setError(data.error || "Failed to fetch dashboard data");
-      }
-    } catch {
-      setError("Failed to connect to server");
-    } finally {
-      setLoading(false);
-    }
-  }, [router, selectedInterface]);
-
-  const fetchTraffic = useCallback(async () => {
-    if (!selectedInterface) return;
-    try {
-      const res = await fetch(`/api/traffic?interface=${selectedInterface}`);
-      const data = await res.json();
-      if (data.success) {
-        setTraffic((prev) => {
-          const newData = [
-            ...prev,
-            { tx: data.tx, rx: data.rx, time: Date.now() },
-          ];
-          return newData.slice(-20);
-        });
-      }
-    } catch {
-      console.error("Failed to fetch traffic");
-    }
-  }, [selectedInterface]);
-
-  const fetchLogs = useCallback(async () => {
-    try {
-      const res = await fetch("/api/logs");
-      const data = await res.json();
-      if (data.success) {
-        setLogs(data.data || []);
-      }
-    } catch {
-      console.error("Failed to fetch logs");
-    } finally {
-      setLogsLoaded(true);
-    }
-  }, []);
-
   useEffect(() => {
-    fetchDashboard();
-    fetchLogs();
-    const dashInterval = setInterval(fetchDashboard, 10000);
-    const logInterval = setInterval(fetchLogs, 30000);
+    let active = true;
+    const loadDashboard = async () => {
+      try {
+        const res = await fetch("/api/dashboard");
+        if (res.status === 401) {
+          router.push("/sessions");
+          return;
+        }
+        const data = await res.json();
+        if (!active) return;
+        if (data.success) {
+          setStats(data.data);
+          if (!selectedInterface && data.data.interfaces?.length > 0) {
+            setSelectedInterface(data.data.interfaces[0]);
+          }
+          setError(null);
+        } else {
+          setError(data.error || "Failed to fetch dashboard data");
+        }
+      } catch {
+        if (active) setError("Failed to connect to server");
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+
+    const loadLogs = async () => {
+      try {
+        const res = await fetch("/api/logs");
+        const data = await res.json();
+        if (active && data.success) {
+          setLogs(data.data || []);
+        }
+      } catch {
+        console.error("Failed to fetch logs");
+      } finally {
+        if (active) setLogsLoaded(true);
+      }
+    };
+
+    loadDashboard();
+    loadLogs();
+    const dashInterval = setInterval(loadDashboard, 10000);
+    const logInterval = setInterval(loadLogs, 30000);
     return () => {
+      active = false;
       clearInterval(dashInterval);
       clearInterval(logInterval);
     };
-  }, [fetchDashboard, fetchLogs]);
+  }, [router, selectedInterface]);
 
   useEffect(() => {
-    if (selectedInterface) {
-      fetchTraffic();
-      const trafficInterval = setInterval(fetchTraffic, 8000);
-      return () => clearInterval(trafficInterval);
-    }
-  }, [selectedInterface, fetchTraffic]);
+    if (!selectedInterface) return;
+    let active = true;
+    const loadTraffic = async () => {
+      try {
+        const res = await fetch(`/api/traffic?interface=${selectedInterface}`);
+        const data = await res.json();
+        if (active && data.success) {
+          setTraffic((prev) => {
+            const newData = [
+              ...prev,
+              { tx: data.tx, rx: data.rx, time: Date.now() },
+            ];
+            return newData.slice(-20);
+          });
+        }
+      } catch {
+        console.error("Failed to fetch traffic");
+      }
+    };
+    loadTraffic();
+    const trafficInterval = setInterval(loadTraffic, 8000);
+    return () => {
+      active = false;
+      clearInterval(trafficInterval);
+    };
+  }, [selectedInterface]);
 
   if (loading) {
     return (

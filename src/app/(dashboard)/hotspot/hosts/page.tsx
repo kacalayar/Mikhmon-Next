@@ -28,31 +28,38 @@ export default function HotspotHostsPage() {
   const filter = searchParams.get("filter") || "all";
   const [hosts, setHosts] = useState<HotspotHost[]>([]);
   const [loading, setLoading] = useState(true);
+  const [reloadKey, setReloadKey] = useState(0);
 
-  const refreshHosts = useCallback(async () => {
+  const refreshHosts = useCallback(() => {
     setLoading(true);
-    try {
-      let url = "/api/hotspot/hosts";
-      if (filter === "authorized") {
-        url += "?authorized=yes";
-      } else if (filter === "bypassed") {
-        url += "?bypassed=yes";
-      }
-      const res = await fetch(url);
-      const data = await res.json();
-      if (data.success) {
-        setHosts(data.data);
-      }
-    } catch (error) {
-      console.error("Failed to refresh hosts:", error);
-    } finally {
-      setLoading(false);
-    }
-  }, [filter]);
+    setReloadKey((k) => k + 1);
+  }, []);
 
   useEffect(() => {
-    refreshHosts();
-  }, [filter, refreshHosts]);
+    let active = true;
+    (async () => {
+      try {
+        let url = "/api/hotspot/hosts";
+        if (filter === "authorized") {
+          url += "?authorized=yes";
+        } else if (filter === "bypassed") {
+          url += "?bypassed=yes";
+        }
+        const res = await fetch(url);
+        const data = await res.json();
+        if (active && data.success) {
+          setHosts(data.data);
+        }
+      } catch (error) {
+        console.error("Failed to refresh hosts:", error);
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [filter, reloadKey]);
 
   const handleDeleteHost = useCallback(
     async (id: string, mac: string) => {

@@ -20,6 +20,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
+import { APP_VERSION } from "@/lib/constants";
 import type { MikrotikRouter } from "@/types";
 
 const COLORS = [
@@ -41,7 +42,7 @@ export default function SessionsPage() {
   const [connecting, setConnecting] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [adminForm, setAdminForm] = useState({
-    username: "",
+    username: "admin",
     password: "",
   });
   const [savingAdmin, setSavingAdmin] = useState(false);
@@ -61,11 +62,23 @@ export default function SessionsPage() {
   }
 
   useEffect(() => {
-    fetchRouters();
-    setAdminForm({
-      username: "admin",
-      password: "",
-    });
+    let active = true;
+    (async () => {
+      try {
+        const res = await fetch("/api/routers");
+        const data = await res.json();
+        if (active && data.success) {
+          setRouters(data.data);
+        }
+      } catch (error) {
+        console.error("Failed to fetch routers:", error);
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, []);
 
   async function handleDelete(id: string, name: string) {
@@ -344,7 +357,7 @@ export default function SessionsPage() {
                   <RefreshCw className="h-4 w-4" />
                 </Button>
               </div>
-              <p className="text-xs text-muted-foreground">v1.0.0</p>
+              <p className="text-xs text-muted-foreground">v{APP_VERSION}</p>
             </form>
           </CardContent>
         </Card>
