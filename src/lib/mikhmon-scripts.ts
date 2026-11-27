@@ -45,7 +45,7 @@ export function buildProfileScripts(input: ProfileScriptInput): {
     `; :local mac $"mac-address"; :local time [/system clock get time ]; /system script add name="$date-|-$time-|-$user-|-${price}-|-$address-|-$mac-|-${validity}-|-${input.name}-|-$comment" owner="$month$year" source="$date" comment="mikhmon"`;
 
   const baseOnLogin =
-    `:put (",${expMode},${price},${validity},${sprice},,${lockUser},"); {:local comment [ /ip hotspot user get [/ip hotspot user find where name="$user"] comment]; :local ucode [:pic $comment 0 2]; :if ($ucode = "vc" or $ucode = "up" or $comment = "") do={ :local date [ /system clock get date ];:local year [ :pick $date 7 11 ];:local month [ :pick $date 0 3 ]; /sys sch add name="$user" disable=no start-date=$date interval="${validity}"; :delay 5s; :local exp [ /sys sch get [ /sys sch find where name="$user" ] next-run]; :local getxp [len $exp]; :if ($getxp = 15) do={ :local d [:pic $exp 0 6]; :local t [:pic $exp 7 16]; :local s ("/"); :local exp ("$d$s$year $t"); /ip hotspot user set comment="$exp" [find where name="$user"];}; :if ($getxp = 8) do={ /ip hotspot user set comment="$date $exp" [find where name="$user"];}; :if ($getxp > 15) do={ /ip hotspot user set comment="$exp" [find where name="$user"];};:delay 5s; /sys sch remove [find where name="$user"]`;
+    `:put (",${expMode},${price},${validity},${sprice},,${lockUser},"); {:local comment [ /ip hotspot user get [/ip hotspot user find where name="$user"] comment]; :if (([:pic $comment 3] != "/" or [:pic $comment 6] != "/") and ([:pic $comment 4] != "-" or [:pic $comment 7] != "-")) do={ :local date [ /system clock get date ];:local year [ :pick $date 7 11 ];:local month [ :pick $date 0 3 ]; /sys sch add name="$user" disable=no start-date=$date interval="${validity}"; :delay 5s; :local exp [ /sys sch get [ /sys sch find where name="$user" ] next-run]; :local getxp [len $exp]; :if ($getxp = 15) do={ :local d [:pic $exp 0 6]; :local t [:pic $exp 7 16]; :local s ("/"); :local exp ("$d$s$year $t"); /ip hotspot user set comment="$exp" [find where name="$user"];}; :if ($getxp = 8) do={ /ip hotspot user set comment="$date $exp" [find where name="$user"];}; :if ($getxp > 15) do={ /ip hotspot user set comment="$exp" [find where name="$user"];};:delay 5s; /sys sch remove [find where name="$user"]`;
 
   let onLogin = "";
   let mode = "";
@@ -68,7 +68,7 @@ export function buildProfileScripts(input: ProfileScriptInput): {
 
   const schedulerEvent =
     expMode !== "0"
-      ? `:local dateint do={:local montharray ( "jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec" );:local days [ :pick $d 4 6 ];:local month [ :pick $d 0 3 ];:local year [ :pick $d 7 11 ];:local monthint ([ :find $montharray $month]);:local month ($monthint + 1);:if ( [len $month] = 1) do={:local zero ("0");:return [:tonum ("$year$zero$month$days")];} else={:return [:tonum ("$year$month$days")];}}; :local timeint do={ :local hours [ :pick $t 0 2 ]; :local minutes [ :pick $t 3 5 ]; :return ($hours * 60 + $minutes) ; }; :local date [ /system clock get date ]; :local time [ /system clock get time ]; :local today [$dateint d=$date] ; :local curtime [$timeint t=$time] ; :foreach i in [ /ip hotspot user find where profile="${input.name}" ] do={ :local comment [ /ip hotspot user get $i comment]; :local name [ /ip hotspot user get $i name]; :local gettime [:pic $comment 12 20]; :if ([:pic $comment 3] = "/" and [:pic $comment 6] = "/") do={:local expd [$dateint d=$comment] ; :local expt [$timeint t=$gettime] ; :if (($expd < $today and $expt < $curtime) or ($expd < $today and $expt > $curtime) or ($expd = $today and $expt < $curtime)) do={ [ /ip hotspot user ${mode} $i ]; [ /ip hotspot active remove [find where user=$name] ];}}}`
+      ? `:local dateint do={:local montharray ( "jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec" );:local days [ :pick $d 4 6 ];:local month [ :pick $d 0 3 ];:local year [ :pick $d 7 11 ];:local monthint ([ :find $montharray $month]);:local month ($monthint + 1);:if ( [len $month] = 1) do={:local zero ("0");:return [:tonum ("$year$zero$month$days")];} else={:return [:tonum ("$year$month$days")];}}; :local timeint do={ :local hours [ :pick $t 0 2 ]; :local minutes [ :pick $t 3 5 ]; :return ($hours * 60 + $minutes) ; }; :local date [ /system clock get date ]; :local time [ /system clock get time ]; :local today [$dateint d=$date] ; :local curtime [$timeint t=$time] ; :foreach i in [ /ip hotspot user find where profile="${input.name}" ] do={ :local comment [ /ip hotspot user get $i comment]; :local name [ /ip hotspot user get $i name]; :local gettime [:pic $comment 12 20]; :if ([:pic $comment 3] = "/" and [:pic $comment 6] = "/") do={:local expd [$dateint d=$comment] ; :local expt [$timeint t=$gettime] ; :if (($expd < $today) or ($expd = $today and $expt <= $curtime)) do={ [ /ip hotspot user ${mode} $i ]; [ /ip hotspot active remove [find where user=$name] ];}}}`
       : null;
 
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -134,15 +134,28 @@ function parseMikrotikDateTime(
   dateStr: string,
   timeStr: string = "00:00:00",
 ): number | null {
-  const m = dateStr
-    .trim()
-    .toLowerCase()
-    .match(/^([a-z]{3})\/(\d{2})\/(\d{4})$/);
-  if (!m) return null;
-  const monthIdx = MONTHS.indexOf(m[1]);
-  if (monthIdx === -1) return null;
-  const day = parseInt(m[2], 10);
-  const year = parseInt(m[3], 10);
+  const trimmed = dateStr.trim().toLowerCase();
+  let year: number;
+  let monthIdx: number;
+  let day: number;
+
+  const v6Match = trimmed.match(/^([a-z]{3})\/(\d{2})\/(\d{4})$/);
+  const v7Match = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+
+  if (v6Match) {
+    monthIdx = MONTHS.indexOf(v6Match[1]);
+    if (monthIdx === -1) return null;
+    day = parseInt(v6Match[2], 10);
+    year = parseInt(v6Match[3], 10);
+  } else if (v7Match) {
+    year = parseInt(v7Match[1], 10);
+    monthIdx = parseInt(v7Match[2], 10) - 1;
+    day = parseInt(v7Match[3], 10);
+    if (monthIdx < 0 || monthIdx > 11) return null;
+  } else {
+    return null;
+  }
+
   const tm = timeStr.trim().match(/^(\d{2}):(\d{2})(?::(\d{2}))?$/);
   const hh = tm ? parseInt(tm[1], 10) : 0;
   const mm = tm ? parseInt(tm[2], 10) : 0;
@@ -151,8 +164,8 @@ function parseMikrotikDateTime(
 }
 
 /**
- * Check if a Mikhmon-style user comment ("mmm/dd/yyyy hh:mm:ss ...") is expired
- * relative to the router's current clock date and time.
+ * Check if a Mikhmon-style user comment ("mmm/dd/yyyy hh:mm:ss" or "yyyy-mm-dd hh:mm:ss")
+ * is expired relative to the router's current clock date and time.
  */
 export function isMikhmonCommentExpired(
   comment: string | undefined,
@@ -160,14 +173,16 @@ export function isMikhmonCommentExpired(
   clockTime: string,
 ): boolean {
   if (!comment || comment.length < 19) return false;
-  if (comment[3] !== "/" || comment[6] !== "/") return false;
-  const expTs = parseMikrotikDateTime(
-    comment.slice(0, 11),
-    comment.slice(12, 20),
-  );
+  const isV6 = comment[3] === "/" && comment[6] === "/";
+  const isV7 = comment[4] === "-" && comment[7] === "-";
+  if (!isV6 && !isV7) return false;
+
+  const datePart = isV6 ? comment.slice(0, 11) : comment.slice(0, 10);
+  const timePart = isV6 ? comment.slice(12, 20) : comment.slice(11, 19);
+  const expTs = parseMikrotikDateTime(datePart, timePart);
   const nowTs = parseMikrotikDateTime(clockDate, clockTime);
   if (expTs === null || nowTs === null) return false;
-  return expTs < nowTs;
+  return expTs <= nowTs;
 }
 
 /**

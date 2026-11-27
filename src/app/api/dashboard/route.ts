@@ -32,11 +32,30 @@ export async function GET(request: Request) {
       ]);
 
       const clockDate = String(clock.date || "");
-      const dateMatch = clockDate
+      const v6Match = clockDate
         .trim()
         .toLowerCase()
         .match(/^([a-z]{3})\/\d{2}\/(\d{4})$/);
-      const ownerFilter = dateMatch ? `${dateMatch[1]}${dateMatch[2]}` : "";
+      const v7Match = clockDate.trim().match(/^(\d{4})-(\d{2})-\d{2}$/);
+      const months = [
+        "jan",
+        "feb",
+        "mar",
+        "apr",
+        "may",
+        "jun",
+        "jul",
+        "aug",
+        "sep",
+        "oct",
+        "nov",
+        "dec",
+      ];
+      const ownerFilter = v6Match
+        ? `${v6Match[1]}${v6Match[2]}`
+        : v7Match
+          ? `${months[parseInt(v7Match[2], 10) - 1] || ""}${v7Match[1]}`
+          : "";
 
       let income = { today: 0, todayCount: 0, month: 0, monthCount: 0 };
       if (ownerFilter) {

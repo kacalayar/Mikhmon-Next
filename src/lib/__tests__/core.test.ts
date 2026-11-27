@@ -180,11 +180,19 @@ describe("mikhmon profile scripts", () => {
     });
   });
 
-  it("detects expired Mikhmon user comments accurately", () => {
+  it("detects expired Mikhmon user comments accurately (v6 and v7)", () => {
     assert.equal(
       isMikhmonCommentExpired(
         "nov/27/2026 09:00:00",
         "nov/27/2026",
+        "10:00:00",
+      ),
+      true,
+    );
+    assert.equal(
+      isMikhmonCommentExpired(
+        "2026-11-27 09:00:00",
+        "2026-11-27",
         "10:00:00",
       ),
       true,
