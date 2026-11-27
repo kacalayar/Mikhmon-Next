@@ -299,6 +299,9 @@ export default function HotspotUsersPage() {
     async (action: "enable" | "disable") => {
       if (selectedUsers.length === 0) return;
       setBulkLoading(true);
+      const toastId = toast.loading(
+        `${action === "enable" ? "Enabling" : "Disabling"} ${selectedUsers.length} users...`,
+      );
       try {
         const res = await fetch("/api/hotspot/users", {
           method: "PUT",
@@ -310,14 +313,14 @@ export default function HotspotUsersPage() {
         });
         const data = await res.json();
         if (data.success) {
-          toast.success(data.message);
+          toast.success(data.message, { id: toastId });
           setSelectedIds(new Set());
           refreshUsers();
         } else {
-          toast.error(data.error || "Bulk action failed");
+          toast.error(data.error || "Bulk action failed", { id: toastId });
         }
       } catch {
-        toast.error("Bulk action failed");
+        toast.error("Bulk action failed", { id: toastId });
       } finally {
         setBulkLoading(false);
       }
@@ -329,6 +332,9 @@ export default function HotspotUsersPage() {
     if (selectedUsers.length === 0) return;
     if (!confirm(`Delete ${selectedUsers.length} selected users?`)) return;
     setBulkLoading(true);
+    const toastId = toast.loading(
+      `Deleting ${selectedUsers.length} selected users...`,
+    );
     try {
       const res = await fetch("/api/hotspot/users", {
         method: "DELETE",
@@ -337,14 +343,18 @@ export default function HotspotUsersPage() {
       });
       const data = await res.json();
       if (data.success) {
-        toast.success(data.message || "Selected users deleted");
+        toast.success(data.message || "Selected users deleted", {
+          id: toastId,
+        });
         setSelectedIds(new Set());
         refreshUsers();
       } else {
-        toast.error(data.error || "Failed to delete selected users");
+        toast.error(data.error || "Failed to delete selected users", {
+          id: toastId,
+        });
       }
     } catch {
-      toast.error("Failed to delete selected users");
+      toast.error("Failed to delete selected users", { id: toastId });
     } finally {
       setBulkLoading(false);
     }
@@ -356,6 +366,9 @@ export default function HotspotUsersPage() {
       return;
     }
     if (!confirm(`Delete all users with comment "${selectedComment}"?`)) return;
+    const toastId = toast.loading(
+      `Deleting batch "${selectedComment}"...`,
+    );
     try {
       const res = await fetch(
         `/api/hotspot/users?comment=${encodeURIComponent(selectedComment)}`,
@@ -363,32 +376,35 @@ export default function HotspotUsersPage() {
       );
       const data = await res.json();
       if (data.success) {
-        toast.success(data.message || "Users deleted");
+        toast.success(data.message || "Users deleted", { id: toastId });
         setSelectedComment("all");
         refreshUsers();
       } else {
-        toast.error(data.error || "Failed to delete users");
+        toast.error(data.error || "Failed to delete users", { id: toastId });
       }
     } catch {
-      toast.error("Failed to delete users");
+      toast.error("Failed to delete users", { id: toastId });
     }
   }, [selectedComment, refreshUsers]);
 
   const handleDeleteExpired = useCallback(async () => {
     if (!confirm("Delete all expired hotspot users?")) return;
+    const toastId = toast.loading("Removing expired users...");
     try {
       const res = await fetch("/api/hotspot/users?expired=true", {
         method: "DELETE",
       });
       const data = await res.json();
       if (data.success) {
-        toast.success(data.message || "Expired users removed");
+        toast.success(data.message || "Expired users removed", { id: toastId });
         refreshUsers();
       } else {
-        toast.error(data.error || "Failed to remove expired users");
+        toast.error(data.error || "Failed to remove expired users", {
+          id: toastId,
+        });
       }
     } catch {
-      toast.error("Failed to remove expired users");
+      toast.error("Failed to remove expired users", { id: toastId });
     }
   }, [refreshUsers]);
 
@@ -600,11 +616,18 @@ export default function HotspotUsersPage() {
               {" | "}
               <button
                 onClick={() => {
+                  if (filteredUsers.length === 0) {
+                    toast.warning("No users to export");
+                    return;
+                  }
                   const date = new Date().toISOString().split("T")[0];
                   downloadTextFile(
                     formatUsersAsScript(filteredUsers),
                     `export-user-hotspot-${date}.rsc`,
                     "text/plain;charset=utf-8",
+                  );
+                  toast.success(
+                    `Exported ${filteredUsers.length} users to .rsc`,
                   );
                 }}
                 className="cursor-pointer hover:underline"
@@ -614,11 +637,18 @@ export default function HotspotUsersPage() {
               {" | "}
               <button
                 onClick={() => {
+                  if (filteredUsers.length === 0) {
+                    toast.warning("No users to export");
+                    return;
+                  }
                   const date = new Date().toISOString().split("T")[0];
                   downloadTextFile(
                     formatUsersAsCsv(filteredUsers),
                     `export-user-hotspot-${date}.csv`,
                     "text/csv;charset=utf-8",
+                  );
+                  toast.success(
+                    `Exported ${filteredUsers.length} users to .csv`,
                   );
                 }}
                 className="cursor-pointer hover:underline"
