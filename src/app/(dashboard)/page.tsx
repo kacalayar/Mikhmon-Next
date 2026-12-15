@@ -46,11 +46,9 @@ interface DashboardStats {
   totalUsers: number;
   interfaces: string[];
   currency: string;
-<<<<<<< HEAD
   hotspotServerCount?: number;
   pppoeServerCount?: number;
   isConfigured?: boolean;
-=======
   autoReload?: number;
   liveReport?: boolean;
   timezone?: string;
@@ -60,7 +58,6 @@ interface DashboardStats {
     month: number;
     monthCount: number;
   };
->>>>>>> a551c8b059027a09c62c6e8d6db87faa22df057a
 }
 
 interface TrafficData {

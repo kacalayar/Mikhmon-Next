@@ -21,23 +21,6 @@ const protectedRoutes = [
   "/about",
 ];
 
-<<<<<<< HEAD
-const protectedApiRoutes = [
-  "/api/routers",
-  "/api/hotspot",
-  "/api/ppp",
-  "/api/dashboard",
-  "/api/traffic",
-  "/api/interfaces",
-  "/api/logs",
-  "/api/system",
-  "/api/quick-print",
-  "/api/setup",
-  "/api/test-connection",
-];
-
-=======
->>>>>>> a551c8b059027a09c62c6e8d6db87faa22df057a
 const publicRoutes = ["/login"];
 const publicApiRoutes = ["/api/auth"];
 

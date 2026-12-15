@@ -18,6 +18,8 @@ export async function GET(request: Request) {
         activeUsers,
         interfaces,
         routerCfg,
+        hotspotServers,
+        pppoeServers,
       ] = await Promise.all([
         client.getSystemIdentity(),
         client.getSystemResource(),
@@ -29,6 +31,8 @@ export async function GET(request: Request) {
           .write<{ name: string }>("/interface/print")
           .then((r) => r.map((i) => i.name)),
         getRouter(session.id).catch(() => null),
+        client.write("/ip/hotspot/print").catch(() => []),
+        client.write("/interface/pppoe-server/server/print").catch(() => []),
       ]);
 
       const clockDate = String(clock.date || "");
@@ -78,59 +82,6 @@ export async function GET(request: Request) {
         income = computeIncomeSummary(salesScripts, clockDate);
       }
 
-<<<<<<< HEAD
-  try {
-    const session = await getRouterSession();
-
-    const [
-      identity,
-      resource,
-      clock,
-      routerboard,
-      users,
-      activeUsers,
-      interfaces,
-      hotspotServers,
-      pppoeServers,
-    ] = await Promise.all([
-      client.getSystemIdentity(),
-      client.getSystemResource(),
-      client.write("/system/clock/print").then((r) => r[0] || {}),
-      client.write("/system/routerboard/print").then((r) => r[0] || {}),
-      client.getHotspotUsers(),
-      client.getHotspotActive(),
-      client
-        .write<{ name: string }>("/interface/print")
-        .then((r) => r.map((i) => i.name)),
-      client.write("/ip/hotspot/print").catch(() => []),
-      client.write("/interface/pppoe-server/server/print").catch(() => []),
-    ]);
-
-    await client.disconnect();
-
-    return NextResponse.json(
-      {
-        success: true,
-        routerId: session?.id,
-        data: {
-          identity: identity.name,
-          date: clock.date || "",
-          time: clock.time || "",
-          uptime: resource.uptime,
-          boardName: resource["board-name"] || "",
-          model: routerboard.model || "",
-          version: resource.version,
-          cpuLoad: resource["cpu-load"],
-          freeMemory: resource["free-memory"],
-          freeHdd: resource["free-hdd-space"],
-          activeUsers: activeUsers.length,
-          totalUsers: users.length,
-          interfaces: interfaces || [],
-          currency: session?.currency || "Rp",
-          hotspotServerCount: hotspotServers.length,
-          pppoeServerCount: pppoeServers.length,
-          isConfigured: hotspotServers.length > 0 || pppoeServers.length > 0,
-=======
       return NextResponse.json(
         {
           success: true,
@@ -156,8 +107,10 @@ export async function GET(request: Request) {
             liveReport,
             timezone: routerCfg?.timezone || "Asia/Jakarta",
             income,
+            hotspotServerCount: hotspotServers.length,
+            pppoeServerCount: pppoeServers.length,
+            isConfigured: hotspotServers.length > 0 || pppoeServers.length > 0,
           },
->>>>>>> a551c8b059027a09c62c6e8d6db87faa22df057a
         },
         { headers },
       );
