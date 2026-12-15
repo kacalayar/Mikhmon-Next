@@ -231,7 +231,9 @@ export function ScriptPreview({
               type="button"
               variant="outline"
               size="sm"
-              onClick={handleCopy}
+              onClick={() => {
+                void handleCopy();
+              }}
             >
               {copied ? (
                 <Check className="mr-1.5 h-3.5 w-3.5" />

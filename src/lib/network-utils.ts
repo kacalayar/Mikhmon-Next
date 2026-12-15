@@ -5,9 +5,28 @@ export const IPV4_REGEX = new RegExp(
   `^${IPV4_PART}\\.${IPV4_PART}\\.${IPV4_PART}\\.${IPV4_PART}$`,
 );
 
-export const POOL_RANGE_REGEX = new RegExp(
-  `^${IPV4_PART}\\.${IPV4_PART}\\.${IPV4_PART}\\.${IPV4_PART}(-${IPV4_PART}\\.${IPV4_PART}\\.${IPV4_PART}\\.${IPV4_PART})?(,${IPV4_PART}\\.${IPV4_PART}\\.${IPV4_PART}\\.${IPV4_PART}(-${IPV4_PART}\\.${IPV4_PART}\\.${IPV4_PART}\\.${IPV4_PART})?)*$`,
-);
+export function isValidPoolRange(value: string): boolean {
+  const segments = value
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (segments.length === 0) return false;
+
+  return segments.every((segment) => {
+    const bounds = segment.split("-").map((b) => b.trim());
+    if (bounds.length === 1) {
+      return isValidIpv4(bounds[0]);
+    }
+    if (bounds.length === 2) {
+      return (
+        isValidIpv4(bounds[0]) &&
+        isValidIpv4(bounds[1]) &&
+        ipv4ToInt(bounds[0]) <= ipv4ToInt(bounds[1])
+      );
+    }
+    return false;
+  });
+}
 
 export interface ParsedCidr {
   ip: string;

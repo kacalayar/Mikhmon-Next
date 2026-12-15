@@ -1,8 +1,8 @@
 import { z } from "zod";
 import {
   isValidIpv4,
+  isValidPoolRange,
   parseCidr,
-  POOL_RANGE_REGEX,
 } from "@/lib/network-utils";
 
 // Router validation schemas
@@ -386,7 +386,7 @@ export const setupConfigSchema = z
           message: "Nama IP Pool Hotspot tidak valid",
         });
       }
-      if (!POOL_RANGE_REGEX.test(data.hotspot.poolRange)) {
+      if (!isValidPoolRange(data.hotspot.poolRange)) {
         ctx.addIssue({
           code: "custom",
           path: ["hotspot", "poolRange"],
@@ -438,7 +438,7 @@ export const setupConfigSchema = z
           message: "Nama IP Pool PPPoE tidak valid",
         });
       }
-      if (!POOL_RANGE_REGEX.test(data.pppoeServer.poolRange)) {
+      if (!isValidPoolRange(data.pppoeServer.poolRange)) {
         ctx.addIssue({
           code: "custom",
           path: ["pppoeServer", "poolRange"],

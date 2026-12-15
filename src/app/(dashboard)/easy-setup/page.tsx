@@ -18,6 +18,7 @@ import { SetupConfigForm } from "@/components/setup/setup-config-form";
 import { ScriptPreview } from "@/components/setup/script-preview";
 import { ExecutionResult } from "@/components/setup/execution-result";
 import {
+  BUILT_IN_SETUP_TEMPLATES,
   createEmptySetupConfig,
   mapPresetToInterfaces,
 } from "@/lib/setup-presets";
@@ -47,7 +48,9 @@ export default function EasySetupPage() {
   const [inspection, setInspection] = useState<RouterInspectionResult | null>(
     null,
   );
-  const [templates, setTemplates] = useState<SetupTemplate[]>([]);
+  const [templates, setTemplates] = useState<SetupTemplate[]>(
+    BUILT_IN_SETUP_TEMPLATES,
+  );
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(
     null,
   );
@@ -80,8 +83,10 @@ export default function EasySetupPage() {
       }
 
       setInspection(inspectJson.data);
-      if (tplJson.success) {
-        setTemplates(tplJson.data || []);
+      if (tplJson.success && Array.isArray(tplJson.data)) {
+        setTemplates(tplJson.data);
+      } else {
+        setTemplates(BUILT_IN_SETUP_TEMPLATES);
       }
     } catch {
       setError("Gagal terhubung ke server untuk inspeksi router");
@@ -91,7 +96,7 @@ export default function EasySetupPage() {
   }, [router]);
 
   useEffect(() => {
-    loadData();
+    void loadData();
   }, [loadData]);
 
   function handleSelectTemplate(template: SetupTemplate) {
@@ -217,7 +222,12 @@ export default function EasySetupPage() {
             <p className="text-sm text-muted-foreground">
               {error || "Router tidak dapat dijangkau."}
             </p>
-            <Button onClick={loadData}>
+            <Button
+              type="button"
+              onClick={() => {
+                void loadData();
+              }}
+            >
               <RefreshCw className="mr-2 h-4 w-4" />
               Coba Lagi
             </Button>
@@ -256,7 +266,14 @@ export default function EasySetupPage() {
             </p>
           </div>
         </div>
-        <Button variant="outline" size="sm" onClick={loadData}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            void loadData();
+          }}
+        >
           <RefreshCw className="mr-2 h-4 w-4" />
           Scan Ulang Router
         </Button>
@@ -341,7 +358,9 @@ export default function EasySetupPage() {
           selectedTemplateId={selectedTemplateId}
           onSelectTemplate={handleSelectTemplate}
           onStartEmpty={handleStartEmpty}
-          onDeleteCustomTemplate={handleDeleteCustomTemplate}
+          onDeleteCustomTemplate={(id, name) => {
+            void handleDeleteCustomTemplate(id, name);
+          }}
         />
       )}
 
@@ -363,7 +382,9 @@ export default function EasySetupPage() {
           applying={applying}
           onChangeOptions={(options) => setConfig({ ...config, options })}
           onBack={() => setStep(2)}
-          onApply={handleApply}
+          onApply={() => {
+            void handleApply();
+          }}
         />
       )}
 
@@ -373,7 +394,7 @@ export default function EasySetupPage() {
           onEditAgain={() => setStep(2)}
           onRescan={() => {
             setStep(1);
-            loadData();
+            void loadData();
           }}
         />
       )}

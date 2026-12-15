@@ -71,6 +71,28 @@ export function createEmptySetupConfig(): SetupConfig {
   };
 }
 
+interface PresetOverrides {
+  system?: Partial<SetupConfig["system"]>;
+  wan?: Partial<SetupConfig["wan"]>;
+  p2p?: Partial<SetupConfig["p2p"]>;
+  bridge?: Partial<SetupConfig["bridge"]>;
+  hotspot?: Partial<SetupConfig["hotspot"]>;
+  pppoeServer?: Partial<SetupConfig["pppoeServer"]>;
+}
+
+function buildPresetConfig(overrides: PresetOverrides): SetupConfig {
+  const base = createEmptySetupConfig();
+  return {
+    ...base,
+    system: { ...base.system, ...overrides.system },
+    wan: { ...base.wan, ...overrides.wan },
+    p2p: { ...base.p2p, ...overrides.p2p },
+    bridge: { ...base.bridge, ...overrides.bridge },
+    hotspot: { ...base.hotspot, ...overrides.hotspot },
+    pppoeServer: { ...base.pppoeServer, ...overrides.pppoeServer },
+  };
+}
+
 export const BUILT_IN_SETUP_TEMPLATES: SetupTemplate[] = [
   {
     id: "preset-hotspot-standard",
@@ -79,31 +101,9 @@ export const BUILT_IN_SETUP_TEMPLATES: SetupTemplate[] = [
       "Setup cepat router voucher: WAN DHCP + NAT Masquerade, Bridge LAN/AP, DHCP Server, dan Hotspot Server siap cetak voucher Mikhmon.",
     category: "hotspot",
     isBuiltIn: true,
-    config: {
-      system: {
-        enabled: true,
-        identity: "MikroTik-Hotspot",
-        dnsServers: "8.8.8.8,1.1.1.1",
-        allowRemoteRequests: true,
-        timezone: "Asia/Jakarta",
-        enableNtp: true,
-        ntpServers: "id.pool.ntp.org",
-      },
-      wan: {
-        enabled: true,
-        mode: "dhcp",
-        interface: "ether1",
-        pppoeName: "pppoe-out1",
-        pppoeUsername: "",
-        pppoePassword: "",
-        usePeerDns: false,
-        addDefaultRoute: true,
-        enableNatMasquerade: true,
-      },
-      p2p: {
-        enabled: false,
-        links: [],
-      },
+    config: buildPresetConfig({
+      system: { identity: "MikroTik-Hotspot" },
+      wan: { enabled: true, mode: "dhcp", usePeerDns: false },
       bridge: {
         enabled: true,
         bridges: [
@@ -116,17 +116,8 @@ export const BUILT_IN_SETUP_TEMPLATES: SetupTemplate[] = [
       },
       hotspot: {
         enabled: true,
-        interface: "bridge-hotspot",
-        addressCidr: "10.10.10.1/24",
-        poolName: "pool-hotspot",
-        poolRange: "10.10.10.2-10.10.10.254",
-        setupDhcpServer: true,
-        dhcpLeaseTime: "1h",
         serverName: "hotspot-voucher",
         profileName: "hsprof-voucher",
-        dnsName: "hotspot.net",
-        loginBy: "http-chap,http-pap,cookie,mac-cookie",
-        htmlDirectory: "hotspot",
         defaultUserProfiles: [
           {
             name: "Voucher-1Jam",
@@ -142,23 +133,7 @@ export const BUILT_IN_SETUP_TEMPLATES: SetupTemplate[] = [
           },
         ],
       },
-      pppoeServer: {
-        enabled: false,
-        interface: "bridge-pppoe",
-        serviceName: "pppoe-service1",
-        localAddress: "10.20.20.1",
-        poolName: "pool-pppoe",
-        poolRange: "10.20.20.2-10.20.20.254",
-        dnsServers: "8.8.8.8,1.1.1.1",
-        oneSessionPerHost: true,
-        defaultProfileName: "profile-pppoe",
-        profiles: [],
-      },
-      options: {
-        createBackupBeforeApply: true,
-        skipExisting: true,
-      },
-    },
+    }),
   },
   {
     id: "preset-hybrid-hotspot-pppoe",
@@ -167,31 +142,13 @@ export const BUILT_IN_SETUP_TEMPLATES: SetupTemplate[] = [
       "Topologi RT/RW Net lengkap: WAN PPPoE Client ke ISP + NAT, bridge terpisah untuk Hotspot Voucher dan pelanggan PPPoE rumahan.",
     category: "hybrid",
     isBuiltIn: true,
-    config: {
-      system: {
-        enabled: true,
-        identity: "MikroTik-RTRWNet",
-        dnsServers: "8.8.8.8,1.1.1.1",
-        allowRemoteRequests: true,
-        timezone: "Asia/Jakarta",
-        enableNtp: true,
-        ntpServers: "id.pool.ntp.org",
-      },
+    config: buildPresetConfig({
+      system: { identity: "MikroTik-RTRWNet" },
       wan: {
         enabled: true,
         mode: "pppoe-client",
-        interface: "ether1",
-        pppoeName: "pppoe-out1",
         pppoeUsername: "user-isp@isp.net",
-        pppoePassword: "",
-        pppoeServiceName: "",
         usePeerDns: false,
-        addDefaultRoute: true,
-        enableNatMasquerade: true,
-      },
-      p2p: {
-        enabled: false,
-        links: [],
       },
       bridge: {
         enabled: true,
@@ -210,17 +167,9 @@ export const BUILT_IN_SETUP_TEMPLATES: SetupTemplate[] = [
       },
       hotspot: {
         enabled: true,
-        interface: "bridge-hotspot",
-        addressCidr: "10.10.10.1/24",
-        poolName: "pool-hotspot",
-        poolRange: "10.10.10.2-10.10.10.254",
-        setupDhcpServer: true,
-        dhcpLeaseTime: "1h",
         serverName: "hotspot-voucher",
         profileName: "hsprof-voucher",
         dnsName: "wifi.net",
-        loginBy: "http-chap,http-pap,cookie,mac-cookie",
-        htmlDirectory: "hotspot",
         defaultUserProfiles: [
           {
             name: "Voucher-3Jam",
@@ -238,25 +187,14 @@ export const BUILT_IN_SETUP_TEMPLATES: SetupTemplate[] = [
       },
       pppoeServer: {
         enabled: true,
-        interface: "bridge-pppoe",
         serviceName: "pppoe-server1",
-        localAddress: "10.20.20.1",
-        poolName: "pool-pppoe",
-        poolRange: "10.20.20.2-10.20.20.254",
-        dnsServers: "8.8.8.8,1.1.1.1",
-        oneSessionPerHost: true,
-        defaultProfileName: "profile-pppoe",
         profiles: [
           { name: "PPPoE-5M", rateLimit: "5M/5M", comment: "Paket Rumahan 5 Mbps" },
           { name: "PPPoE-10M", rateLimit: "10M/10M", comment: "Paket Rumahan 10 Mbps" },
           { name: "PPPoE-20M", rateLimit: "20M/20M", comment: "Paket Rumahan 20 Mbps" },
         ],
       },
-      options: {
-        createBackupBeforeApply: true,
-        skipExisting: true,
-      },
-    },
+    }),
   },
   {
     id: "preset-p2p-hotspot",
@@ -265,28 +203,14 @@ export const BUILT_IN_SETUP_TEMPLATES: SetupTemplate[] = [
       "Cocok untuk router distribusi/tower dengan uplink & downlink Point-to-Point (/30) static route ditambah layanan Hotspot Voucher lokal.",
     category: "p2p",
     isBuiltIn: true,
-    config: {
-      system: {
-        enabled: true,
-        identity: "MikroTik-P2P-Hotspot",
-        dnsServers: "8.8.8.8,1.1.1.1",
-        allowRemoteRequests: true,
-        timezone: "Asia/Jakarta",
-        enableNtp: true,
-        ntpServers: "id.pool.ntp.org",
-      },
+    config: buildPresetConfig({
+      system: { identity: "MikroTik-P2P-Hotspot" },
       wan: {
         enabled: true,
         mode: "static-p2p",
-        interface: "ether1",
-        pppoeName: "pppoe-out1",
-        pppoeUsername: "",
-        pppoePassword: "",
         address: "172.16.0.2/30",
         gateway: "172.16.0.1",
         usePeerDns: false,
-        addDefaultRoute: true,
-        enableNatMasquerade: true,
       },
       p2p: {
         enabled: true,
@@ -313,36 +237,10 @@ export const BUILT_IN_SETUP_TEMPLATES: SetupTemplate[] = [
       },
       hotspot: {
         enabled: true,
-        interface: "bridge-hotspot",
-        addressCidr: "10.10.10.1/24",
-        poolName: "pool-hotspot",
-        poolRange: "10.10.10.2-10.10.10.254",
-        setupDhcpServer: true,
-        dhcpLeaseTime: "1h",
         serverName: "hotspot-voucher",
         profileName: "hsprof-voucher",
-        dnsName: "hotspot.net",
-        loginBy: "http-chap,http-pap,cookie,mac-cookie",
-        htmlDirectory: "hotspot",
-        defaultUserProfiles: [],
       },
-      pppoeServer: {
-        enabled: false,
-        interface: "bridge-pppoe",
-        serviceName: "pppoe-service1",
-        localAddress: "10.20.20.1",
-        poolName: "pool-pppoe",
-        poolRange: "10.20.20.2-10.20.20.254",
-        dnsServers: "8.8.8.8,1.1.1.1",
-        oneSessionPerHost: true,
-        defaultProfileName: "profile-pppoe",
-        profiles: [],
-      },
-      options: {
-        createBackupBeforeApply: true,
-        skipExisting: true,
-      },
-    },
+    }),
   },
   {
     id: "preset-bridge-hotspot",
@@ -351,31 +249,8 @@ export const BUILT_IN_SETUP_TEMPLATES: SetupTemplate[] = [
       "Fokus konfigurasi Bridge port, DHCP Server, dan Hotspot Voucher tanpa mengubah konfigurasi WAN yang sudah ada.",
     category: "bridge",
     isBuiltIn: true,
-    config: {
-      system: {
-        enabled: false,
-        identity: "MikroTik-Cabang",
-        dnsServers: "8.8.8.8,1.1.1.1",
-        allowRemoteRequests: true,
-        timezone: "Asia/Jakarta",
-        enableNtp: false,
-        ntpServers: "id.pool.ntp.org",
-      },
-      wan: {
-        enabled: false,
-        mode: "dhcp",
-        interface: "ether1",
-        pppoeName: "pppoe-out1",
-        pppoeUsername: "",
-        pppoePassword: "",
-        usePeerDns: true,
-        addDefaultRoute: true,
-        enableNatMasquerade: true,
-      },
-      p2p: {
-        enabled: false,
-        links: [],
-      },
+    config: buildPresetConfig({
+      system: { enabled: false, identity: "MikroTik-Cabang", enableNtp: false },
       bridge: {
         enabled: true,
         bridges: [
@@ -388,36 +263,13 @@ export const BUILT_IN_SETUP_TEMPLATES: SetupTemplate[] = [
       },
       hotspot: {
         enabled: true,
-        interface: "bridge-hotspot",
         addressCidr: "10.10.20.1/24",
-        poolName: "pool-hotspot",
         poolRange: "10.10.20.2-10.10.20.254",
-        setupDhcpServer: true,
-        dhcpLeaseTime: "1h",
         serverName: "hotspot-cabang",
         profileName: "hsprof-cabang",
         dnsName: "voucher.net",
-        loginBy: "http-chap,http-pap,cookie,mac-cookie",
-        htmlDirectory: "hotspot",
-        defaultUserProfiles: [],
       },
-      pppoeServer: {
-        enabled: false,
-        interface: "bridge-pppoe",
-        serviceName: "pppoe-service1",
-        localAddress: "10.20.20.1",
-        poolName: "pool-pppoe",
-        poolRange: "10.20.20.2-10.20.20.254",
-        dnsServers: "8.8.8.8,1.1.1.1",
-        oneSessionPerHost: true,
-        defaultProfileName: "profile-pppoe",
-        profiles: [],
-      },
-      options: {
-        createBackupBeforeApply: true,
-        skipExisting: true,
-      },
-    },
+    }),
   },
 ];
 
@@ -456,8 +308,6 @@ export function mapPresetToInterfaces(
   const safePorts = physicalPorts.filter((p) => p !== mgmt);
   const candidatePool = safePorts.length > 0 ? safePorts : physicalPorts;
 
-  let cursor = 0;
-
   if (cloned.wan.enabled) {
     if (physicalPorts.includes(cloned.wan.interface)) {
       if (cloned.wan.interface === mgmt && safePorts.length > 0) {
@@ -466,8 +316,6 @@ export function mapPresetToInterfaces(
     } else {
       cloned.wan.interface = candidatePool[0];
     }
-    cursor = candidatePool.indexOf(cloned.wan.interface) + 1;
-    if (cursor < 0) cursor = 0;
   }
 
   const remainingPorts = candidatePool.filter(
@@ -505,12 +353,10 @@ export function mapPresetToInterfaces(
           ? availableForBridge.slice(bCursor)
           : availableForBridge.slice(bCursor, bCursor + perBridge);
         bCursor += perBridge;
-        if (slice.length > 0) {
-          bridge.ports = slice;
-        } else {
-          // Keep only interfaces that actually exist on the router
-          bridge.ports = bridge.ports.filter((p) => physicalPorts.includes(p));
-        }
+        bridge.ports =
+          slice.length > 0
+            ? slice
+            : bridge.ports.filter((p) => physicalPorts.includes(p));
       });
     } else {
       cloned.bridge.bridges.forEach((bridge) => {

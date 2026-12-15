@@ -40,6 +40,31 @@ function isConnectionDropError(error: unknown): boolean {
   );
 }
 
+interface AddIfNotExistsOptions {
+  printPath: string;
+  addPath: string;
+  exists: (rows: RawRosRecord[]) => boolean;
+  params: string[];
+  skipExisting: boolean;
+  skipMessage: string;
+  successMessage: string;
+  cachedRows?: RawRosRecord[];
+}
+
+async function addIfNotExists(
+  client: RouterOSClient,
+  opts: AddIfNotExistsOptions,
+): Promise<{ status: SetupStepStatus; message: string }> {
+  const rows =
+    opts.cachedRows ??
+    (await client.write<RawRosRecord>(opts.printPath).catch(() => []));
+  if (opts.exists(rows) && opts.skipExisting) {
+    return { status: "skipped", message: opts.skipMessage };
+  }
+  await client.write(opts.addPath, opts.params);
+  return { status: "success", message: opts.successMessage };
+}
+
 export async function inspectRouter(
   client: RouterOSClient,
   managementIp: string,
@@ -64,9 +89,7 @@ export async function inspectRouter(
     client.write<RawRosRecord>("/interface/bridge/port/print").catch(() => []),
     client.write<RawRosRecord>("/ip/address/print").catch(() => []),
     client.write<RawRosRecord>("/ip/dhcp-client/print").catch(() => []),
-    client
-      .write<RawRosRecord>("/interface/pppoe-client/print")
-      .catch(() => []),
+    client.write<RawRosRecord>("/interface/pppoe-client/print").catch(() => []),
     client
       .write<RawRosRecord>("/interface/pppoe-server/server/print")
       .catch(() => []),
@@ -116,17 +139,11 @@ export async function inspectRouter(
 
   const dhcpClients = dhcpClientRows
     .filter((row) => Boolean(row.interface))
-    .map((row) => ({
-      interface: row.interface || "",
-      status: row.status,
-    }));
+    .map((row) => ({ interface: row.interface || "", status: row.status }));
 
   const pppoeClients = pppoeClientRows
     .filter((row) => Boolean(row.name))
-    .map((row) => ({
-      name: row.name || "",
-      interface: row.interface || "",
-    }));
+    .map((row) => ({ name: row.name || "", interface: row.interface || "" }));
 
   const pppoeServers = pppoeServerRows
     .filter((row) => Boolean(row["service-name"] || row.interface))
@@ -144,31 +161,21 @@ export async function inspectRouter(
       profile: row.profile || "",
     }));
 
-  const masqueradeRules = natRows.filter(
+  const natRulesCount = natRows.filter(
     (r) =>
       r.chain === "srcnat" &&
       r.action === "masquerade" &&
       !toBool(r.disabled),
-  );
-  const natRulesCount = masqueradeRules.length;
+  ).length;
 
   const statusReasons: string[] = [];
-  if (hotspotServers.length === 0) {
-    statusReasons.push("Belum ada Hotspot Server aktif");
-  }
-  if (pppoeServers.length === 0) {
-    statusReasons.push("Belum ada PPPoE Server aktif");
-  }
-  if (natRulesCount === 0) {
-    statusReasons.push("Belum ada rule Firewall NAT Masquerade");
-  }
-  if (bridges.length === 0) {
-    statusReasons.push("Belum ada interface Bridge");
-  }
+  if (hotspotServers.length === 0) statusReasons.push("Belum ada Hotspot Server aktif");
+  if (pppoeServers.length === 0) statusReasons.push("Belum ada PPPoE Server aktif");
+  if (natRulesCount === 0) statusReasons.push("Belum ada rule Firewall NAT Masquerade");
+  if (bridges.length === 0) statusReasons.push("Belum ada interface Bridge");
 
   let configurationStatus: "unconfigured" | "partial" | "configured" =
     "configured";
-
   if (hotspotServers.length === 0 && pppoeServers.length === 0) {
     configurationStatus = "unconfigured";
   } else if (natRulesCount === 0) {
@@ -215,20 +222,20 @@ export async function executeSetupPlan(
     steps.push({ id, section, label, status, message, commandPreview });
   };
 
-  async function runStep(
+  const runStep = async (
     id: string,
     section: SetupStepSection,
     label: string,
     commandPreview: string,
     fn: () => Promise<{ status: SetupStepStatus; message: string }>,
-  ) {
+  ) => {
     try {
       const outcome = await fn();
       recordStep(id, section, label, outcome.status, outcome.message, commandPreview);
     } catch (error) {
       recordStep(id, section, label, "failed", getErrorMessage(error), commandPreview);
     }
-  }
+  };
 
   // 1. Pre-Setup Backup
   if (config.options.createBackupBeforeApply) {
@@ -252,37 +259,29 @@ export async function executeSetupPlan(
   // 2. System Identity, Clock, DNS & NTP
   if (config.system.enabled) {
     if (config.system.identity.trim()) {
+      const identity = config.system.identity.trim();
       await runStep(
         "system-identity",
         "system",
         "Set System Identity",
-        `/system identity set name="${config.system.identity.trim()}"`,
+        `/system identity set name="${identity}"`,
         async () => {
-          await client.write("/system/identity/set", [
-            `=name=${config.system.identity.trim()}`,
-          ]);
-          return {
-            status: "success",
-            message: `Identity diubah ke "${config.system.identity.trim()}"`,
-          };
+          await client.write("/system/identity/set", [`=name=${identity}`]);
+          return { status: "success", message: `Identity diubah ke "${identity}"` };
         },
       );
     }
 
     if (config.system.timezone.trim()) {
+      const tz = config.system.timezone.trim();
       await runStep(
         "system-timezone",
         "system",
         "Set Timezone",
-        `/system clock set time-zone-name="${config.system.timezone.trim()}"`,
+        `/system clock set time-zone-name="${tz}"`,
         async () => {
-          await client.write("/system/clock/set", [
-            `=time-zone-name=${config.system.timezone.trim()}`,
-          ]);
-          return {
-            status: "success",
-            message: `Timezone diatur ke ${config.system.timezone.trim()}`,
-          };
+          await client.write("/system/clock/set", [`=time-zone-name=${tz}`]);
+          return { status: "success", message: `Timezone diatur ke ${tz}` };
         },
       );
     }
@@ -293,24 +292,18 @@ export async function executeSetupPlan(
         .map((s) => s.trim())
         .filter(Boolean)
         .join(",");
+      const allowRemote = config.system.allowRemoteRequests ? "yes" : "no";
       await runStep(
         "system-dns",
         "system",
         "Konfigurasi DNS",
-        `/ip dns set servers="${dnsServers}" allow-remote-requests=${
-          config.system.allowRemoteRequests ? "yes" : "no"
-        }`,
+        `/ip dns set servers="${dnsServers}" allow-remote-requests=${allowRemote}`,
         async () => {
           await client.write("/ip/dns/set", [
             `=servers=${dnsServers}`,
-            `=allow-remote-requests=${
-              config.system.allowRemoteRequests ? "yes" : "no"
-            }`,
+            `=allow-remote-requests=${allowRemote}`,
           ]);
-          return {
-            status: "success",
-            message: `DNS servers diatur ke ${dnsServers}`,
-          };
+          return { status: "success", message: `DNS servers diatur ke ${dnsServers}` };
         },
       );
     }
@@ -328,33 +321,21 @@ export async function executeSetupPlan(
           try {
             if (inspection.majorVersion >= 7) {
               await client.write("/system/ntp/client/set", ["=enabled=yes"]);
-              const existingServers = await client
-                .write<RawRosRecord>("/system/ntp/client/servers/print")
-                .catch(() => []);
-              const already = existingServers.some(
-                (s) => s.address === primaryNtp,
-              );
-              if (already && skipExisting) {
-                return {
-                  status: "skipped",
-                  message: `NTP server ${primaryNtp} sudah ada`,
-                };
-              }
-              if (!already) {
-                await client.write("/system/ntp/client/servers/add", [
-                  `=address=${primaryNtp}`,
-                ]);
-              }
-            } else {
-              await client.write("/system/ntp/client/set", [
-                "=enabled=yes",
-                `=server-dns-names=${primaryNtp}`,
-              ]);
+              return await addIfNotExists(client, {
+                printPath: "/system/ntp/client/servers/print",
+                addPath: "/system/ntp/client/servers/add",
+                exists: (rows) => rows.some((s) => s.address === primaryNtp),
+                params: [`=address=${primaryNtp}`],
+                skipExisting,
+                skipMessage: `NTP server ${primaryNtp} sudah ada`,
+                successMessage: `NTP client diaktifkan (${primaryNtp})`,
+              });
             }
-            return {
-              status: "success",
-              message: `NTP client diaktifkan (${primaryNtp})`,
-            };
+            await client.write("/system/ntp/client/set", [
+              "=enabled=yes",
+              `=server-dns-names=${primaryNtp}`,
+            ]);
+            return { status: "success", message: `NTP client diaktifkan (${primaryNtp})` };
           } catch (err) {
             return {
               status: "warning",
@@ -373,29 +354,25 @@ export async function executeSetupPlan(
       .catch(() => []);
 
     for (const br of config.bridge.bridges) {
+      const params = [`=name=${br.name}`];
+      if (br.comment?.trim()) params.push(`=comment=${br.comment.trim()}`);
+
       await runStep(
         `bridge-create-${br.name}`,
         "bridge",
         `Buat Bridge ${br.name}`,
         `/interface bridge add name="${br.name}"`,
-        async () => {
-          const exists = existingBridges.some((b) => b.name === br.name);
-          if (exists && skipExisting) {
-            return {
-              status: "skipped",
-              message: `Bridge "${br.name}" sudah ada`,
-            };
-          }
-          const params = [`=name=${br.name}`];
-          if (br.comment?.trim()) {
-            params.push(`=comment=${br.comment.trim()}`);
-          }
-          await client.write("/interface/bridge/add", params);
-          return {
-            status: "success",
-            message: `Bridge "${br.name}" berhasil dibuat`,
-          };
-        },
+        () =>
+          addIfNotExists(client, {
+            printPath: "/interface/bridge/print",
+            addPath: "/interface/bridge/add",
+            cachedRows: existingBridges,
+            exists: (rows) => rows.some((b) => b.name === br.name),
+            params,
+            skipExisting,
+            skipMessage: `Bridge "${br.name}" sudah ada`,
+            successMessage: `Bridge "${br.name}" berhasil dibuat`,
+          }),
       );
     }
   }
@@ -408,66 +385,51 @@ export async function executeSetupPlan(
         "wan",
         `WAN DHCP Client (${config.wan.interface})`,
         `/ip dhcp-client add interface="${config.wan.interface}" disabled=no`,
-        async () => {
-          const existing = await client
-            .write<RawRosRecord>("/ip/dhcp-client/print")
-            .catch(() => []);
-          const found = existing.some(
-            (d) => d.interface === config.wan.interface,
-          );
-          if (found && skipExisting) {
-            return {
-              status: "skipped",
-              message: `DHCP Client pada ${config.wan.interface} sudah ada`,
-            };
-          }
-          await client.write("/ip/dhcp-client/add", [
-            `=interface=${config.wan.interface}`,
-            `=use-peer-dns=${config.wan.usePeerDns ? "yes" : "no"}`,
-            `=add-default-route=${config.wan.addDefaultRoute ? "yes" : "no"}`,
-            "=disabled=no",
-          ]);
-          return {
-            status: "success",
-            message: `DHCP Client aktif di ${config.wan.interface}`,
-          };
-        },
+        () =>
+          addIfNotExists(client, {
+            printPath: "/ip/dhcp-client/print",
+            addPath: "/ip/dhcp-client/add",
+            exists: (rows) => rows.some((d) => d.interface === config.wan.interface),
+            params: [
+              `=interface=${config.wan.interface}`,
+              `=use-peer-dns=${config.wan.usePeerDns ? "yes" : "no"}`,
+              `=add-default-route=${config.wan.addDefaultRoute ? "yes" : "no"}`,
+              "=disabled=no",
+            ],
+            skipExisting,
+            skipMessage: `DHCP Client pada ${config.wan.interface} sudah ada`,
+            successMessage: `DHCP Client aktif di ${config.wan.interface}`,
+          }),
       );
     } else if (config.wan.mode === "pppoe-client") {
+      const params = [
+        `=name=${config.wan.pppoeName}`,
+        `=interface=${config.wan.interface}`,
+        `=user=${config.wan.pppoeUsername}`,
+        `=password=${config.wan.pppoePassword}`,
+        `=use-peer-dns=${config.wan.usePeerDns ? "yes" : "no"}`,
+        `=add-default-route=${config.wan.addDefaultRoute ? "yes" : "no"}`,
+        "=disabled=no",
+      ];
+      if (config.wan.pppoeServiceName?.trim()) {
+        params.push(`=service-name=${config.wan.pppoeServiceName.trim()}`);
+      }
+
       await runStep(
         "wan-pppoe-client",
         "wan",
         `WAN PPPoE Client (${config.wan.pppoeName})`,
         `/interface pppoe-client add name="${config.wan.pppoeName}" interface="${config.wan.interface}"`,
-        async () => {
-          const existing = await client
-            .write<RawRosRecord>("/interface/pppoe-client/print")
-            .catch(() => []);
-          const found = existing.some((p) => p.name === config.wan.pppoeName);
-          if (found && skipExisting) {
-            return {
-              status: "skipped",
-              message: `PPPoE Client "${config.wan.pppoeName}" sudah ada`,
-            };
-          }
-          const params = [
-            `=name=${config.wan.pppoeName}`,
-            `=interface=${config.wan.interface}`,
-            `=user=${config.wan.pppoeUsername}`,
-            `=password=${config.wan.pppoePassword}`,
-            `=use-peer-dns=${config.wan.usePeerDns ? "yes" : "no"}`,
-            `=add-default-route=${config.wan.addDefaultRoute ? "yes" : "no"}`,
-            "=disabled=no",
-          ];
-          if (config.wan.pppoeServiceName?.trim()) {
-            params.push(`=service-name=${config.wan.pppoeServiceName.trim()}`);
-          }
-          await client.write("/interface/pppoe-client/add", params);
-          return {
-            status: "success",
-            message: `PPPoE Client "${config.wan.pppoeName}" dibuat di ${config.wan.interface}`,
-          };
-        },
+        () =>
+          addIfNotExists(client, {
+            printPath: "/interface/pppoe-client/print",
+            addPath: "/interface/pppoe-client/add",
+            exists: (rows) => rows.some((p) => p.name === config.wan.pppoeName),
+            params,
+            skipExisting,
+            skipMessage: `PPPoE Client "${config.wan.pppoeName}" sudah ada`,
+            successMessage: `PPPoE Client "${config.wan.pppoeName}" dibuat di ${config.wan.interface}`,
+          }),
       );
     } else if (config.wan.mode === "static-p2p" && config.wan.address) {
       const wanAddr = config.wan.address.trim();
@@ -476,30 +438,23 @@ export async function executeSetupPlan(
         "wan",
         `WAN Static IP (${wanAddr})`,
         `/ip address add address="${wanAddr}" interface="${config.wan.interface}"`,
-        async () => {
-          const existingIps = await client
-            .write<RawRosRecord>("/ip/address/print")
-            .catch(() => []);
-          const found = existingIps.some(
-            (ip) =>
-              ip.address === wanAddr && ip.interface === config.wan.interface,
-          );
-          if (found && skipExisting) {
-            return {
-              status: "skipped",
-              message: `IP ${wanAddr} sudah terpasang di ${config.wan.interface}`,
-            };
-          }
-          await client.write("/ip/address/add", [
-            `=address=${wanAddr}`,
-            `=interface=${config.wan.interface}`,
-            "=comment=WAN Static P2P",
-          ]);
-          return {
-            status: "success",
-            message: `IP ${wanAddr} ditambahkan ke ${config.wan.interface}`,
-          };
-        },
+        () =>
+          addIfNotExists(client, {
+            printPath: "/ip/address/print",
+            addPath: "/ip/address/add",
+            exists: (rows) =>
+              rows.some(
+                (ip) => ip.address === wanAddr && ip.interface === config.wan.interface,
+              ),
+            params: [
+              `=address=${wanAddr}`,
+              `=interface=${config.wan.interface}`,
+              "=comment=WAN Static P2P",
+            ],
+            skipExisting,
+            skipMessage: `IP ${wanAddr} sudah terpasang di ${config.wan.interface}`,
+            successMessage: `IP ${wanAddr} ditambahkan ke ${config.wan.interface}`,
+          }),
       );
 
       if (config.wan.addDefaultRoute && config.wan.gateway?.trim()) {
@@ -509,29 +464,21 @@ export async function executeSetupPlan(
           "wan",
           `Default Route (${gw})`,
           `/ip route add dst-address=0.0.0.0/0 gateway="${gw}"`,
-          async () => {
-            const routes = await client
-              .write<RawRosRecord>("/ip/route/print")
-              .catch(() => []);
-            const found = routes.some(
-              (r) => r["dst-address"] === "0.0.0.0/0" && r.gateway === gw,
-            );
-            if (found && skipExisting) {
-              return {
-                status: "skipped",
-                message: `Default route ke ${gw} sudah ada`,
-              };
-            }
-            await client.write("/ip/route/add", [
-              "=dst-address=0.0.0.0/0",
-              `=gateway=${gw}`,
-              "=comment=Default Route WAN",
-            ]);
-            return {
-              status: "success",
-              message: `Default route 0.0.0.0/0 via ${gw} ditambahkan`,
-            };
-          },
+          () =>
+            addIfNotExists(client, {
+              printPath: "/ip/route/print",
+              addPath: "/ip/route/add",
+              exists: (rows) =>
+                rows.some((r) => r["dst-address"] === "0.0.0.0/0" && r.gateway === gw),
+              params: [
+                "=dst-address=0.0.0.0/0",
+                `=gateway=${gw}`,
+                "=comment=Default Route WAN",
+              ],
+              skipExisting,
+              skipMessage: `Default route ke ${gw} sudah ada`,
+              successMessage: `Default route 0.0.0.0/0 via ${gw} ditambahkan`,
+            }),
         );
       }
     }
@@ -546,33 +493,27 @@ export async function executeSetupPlan(
         "wan",
         `Firewall NAT Masquerade (${outIface})`,
         `/ip firewall nat add chain=srcnat out-interface="${outIface}" action=masquerade`,
-        async () => {
-          const natRules = await client
-            .write<RawRosRecord>("/ip/firewall/nat/print")
-            .catch(() => []);
-          const found = natRules.some(
-            (r) =>
-              r.chain === "srcnat" &&
-              r.action === "masquerade" &&
-              r["out-interface"] === outIface,
-          );
-          if (found && skipExisting) {
-            return {
-              status: "skipped",
-              message: `Rule NAT Masquerade untuk ${outIface} sudah ada`,
-            };
-          }
-          await client.write("/ip/firewall/nat/add", [
-            "=chain=srcnat",
-            `=out-interface=${outIface}`,
-            "=action=masquerade",
-            "=comment=Mikhmon Easy Setup NAT",
-          ]);
-          return {
-            status: "success",
-            message: `NAT Masquerade aktif pada ${outIface}`,
-          };
-        },
+        () =>
+          addIfNotExists(client, {
+            printPath: "/ip/firewall/nat/print",
+            addPath: "/ip/firewall/nat/add",
+            exists: (rows) =>
+              rows.some(
+                (r) =>
+                  r.chain === "srcnat" &&
+                  r.action === "masquerade" &&
+                  r["out-interface"] === outIface,
+              ),
+            params: [
+              "=chain=srcnat",
+              `=out-interface=${outIface}`,
+              "=action=masquerade",
+              "=comment=Mikhmon Easy Setup NAT",
+            ],
+            skipExisting,
+            skipMessage: `Rule NAT Masquerade untuk ${outIface} sudah ada`,
+            successMessage: `NAT Masquerade aktif pada ${outIface}`,
+          }),
       );
     }
   }
@@ -592,27 +533,24 @@ export async function executeSetupPlan(
         "p2p",
         `P2P IP ${link.name} (${link.address})`,
         `/ip address add address="${link.address}" interface="${link.interface}"`,
-        async () => {
-          const found = existingIps.some(
-            (ip) =>
-              ip.address === link.address && ip.interface === link.interface,
-          );
-          if (found && skipExisting) {
-            return {
-              status: "skipped",
-              message: `IP ${link.address} sudah ada di ${link.interface}`,
-            };
-          }
-          await client.write("/ip/address/add", [
-            `=address=${link.address}`,
-            `=interface=${link.interface}`,
-            `=comment=${link.comment?.trim() || `P2P ${link.name}`}`,
-          ]);
-          return {
-            status: "success",
-            message: `IP P2P ${link.address} ditambahkan ke ${link.interface}`,
-          };
-        },
+        () =>
+          addIfNotExists(client, {
+            printPath: "/ip/address/print",
+            addPath: "/ip/address/add",
+            cachedRows: existingIps,
+            exists: (rows) =>
+              rows.some(
+                (ip) => ip.address === link.address && ip.interface === link.interface,
+              ),
+            params: [
+              `=address=${link.address}`,
+              `=interface=${link.interface}`,
+              `=comment=${link.comment?.trim() || `P2P ${link.name}`}`,
+            ],
+            skipExisting,
+            skipMessage: `IP ${link.address} sudah ada di ${link.interface}`,
+            successMessage: `IP P2P ${link.address} ditambahkan ke ${link.interface}`,
+          }),
       );
 
       if (link.remoteNetwork?.trim() && link.gateway?.trim()) {
@@ -623,26 +561,22 @@ export async function executeSetupPlan(
           "p2p",
           `P2P Static Route ${dst}`,
           `/ip route add dst-address="${dst}" gateway="${gw}"`,
-          async () => {
-            const found = existingRoutes.some(
-              (r) => r["dst-address"] === dst && r.gateway === gw,
-            );
-            if (found && skipExisting) {
-              return {
-                status: "skipped",
-                message: `Route ${dst} via ${gw} sudah ada`,
-              };
-            }
-            await client.write("/ip/route/add", [
-              `=dst-address=${dst}`,
-              `=gateway=${gw}`,
-              `=comment=Route ${link.name}`,
-            ]);
-            return {
-              status: "success",
-              message: `Route ${dst} via ${gw} ditambahkan`,
-            };
-          },
+          () =>
+            addIfNotExists(client, {
+              printPath: "/ip/route/print",
+              addPath: "/ip/route/add",
+              cachedRows: existingRoutes,
+              exists: (rows) =>
+                rows.some((r) => r["dst-address"] === dst && r.gateway === gw),
+              params: [
+                `=dst-address=${dst}`,
+                `=gateway=${gw}`,
+                `=comment=Route ${link.name}`,
+              ],
+              skipExisting,
+              skipMessage: `Route ${dst} via ${gw} sudah ada`,
+              successMessage: `Route ${dst} via ${gw} ditambahkan`,
+            }),
         );
       }
     }
@@ -666,29 +600,21 @@ export async function executeSetupPlan(
       "hotspot",
       `Gateway IP Hotspot (${hs.addressCidr})`,
       `/ip address add address="${hs.addressCidr}" interface="${hs.interface}"`,
-      async () => {
-        const existingIps = await client
-          .write<RawRosRecord>("/ip/address/print")
-          .catch(() => []);
-        const found = existingIps.some(
-          (ip) => ip.address === hs.addressCidr && ip.interface === hs.interface,
-        );
-        if (found && skipExisting) {
-          return {
-            status: "skipped",
-            message: `IP ${hs.addressCidr} sudah ada di ${hs.interface}`,
-          };
-        }
-        await client.write("/ip/address/add", [
-          `=address=${hs.addressCidr}`,
-          `=interface=${hs.interface}`,
-          "=comment=Gateway Hotspot",
-        ]);
-        return {
-          status: "success",
-          message: `Gateway ${hs.addressCidr} dipasang pada ${hs.interface}`,
-        };
-      },
+      () =>
+        addIfNotExists(client, {
+          printPath: "/ip/address/print",
+          addPath: "/ip/address/add",
+          exists: (rows) =>
+            rows.some((ip) => ip.address === hs.addressCidr && ip.interface === hs.interface),
+          params: [
+            `=address=${hs.addressCidr}`,
+            `=interface=${hs.interface}`,
+            "=comment=Gateway Hotspot",
+          ],
+          skipExisting,
+          skipMessage: `IP ${hs.addressCidr} sudah ada di ${hs.interface}`,
+          successMessage: `Gateway ${hs.addressCidr} dipasang pada ${hs.interface}`,
+        }),
     );
 
     await runStep(
@@ -696,26 +622,16 @@ export async function executeSetupPlan(
       "hotspot",
       `IP Pool Hotspot (${hs.poolName})`,
       `/ip pool add name="${hs.poolName}" ranges="${hs.poolRange}"`,
-      async () => {
-        const pools = await client
-          .write<RawRosRecord>("/ip/pool/print")
-          .catch(() => []);
-        const found = pools.some((p) => p.name === hs.poolName);
-        if (found && skipExisting) {
-          return {
-            status: "skipped",
-            message: `IP Pool "${hs.poolName}" sudah ada`,
-          };
-        }
-        await client.write("/ip/pool/add", [
-          `=name=${hs.poolName}`,
-          `=ranges=${hs.poolRange}`,
-        ]);
-        return {
-          status: "success",
-          message: `Pool "${hs.poolName}" (${hs.poolRange}) dibuat`,
-        };
-      },
+      () =>
+        addIfNotExists(client, {
+          printPath: "/ip/pool/print",
+          addPath: "/ip/pool/add",
+          exists: (rows) => rows.some((p) => p.name === hs.poolName),
+          params: [`=name=${hs.poolName}`, `=ranges=${hs.poolRange}`],
+          skipExisting,
+          skipMessage: `IP Pool "${hs.poolName}" sudah ada`,
+          successMessage: `Pool "${hs.poolName}" (${hs.poolRange}) dibuat`,
+        }),
     );
 
     if (hs.setupDhcpServer) {
@@ -725,31 +641,23 @@ export async function executeSetupPlan(
         "hotspot",
         `DHCP Server Hotspot (${dhcpName})`,
         `/ip dhcp-server add name="${dhcpName}" interface="${hs.interface}" address-pool="${hs.poolName}"`,
-        async () => {
-          const servers = await client
-            .write<RawRosRecord>("/ip/dhcp-server/print")
-            .catch(() => []);
-          const found = servers.some(
-            (s) => s.name === dhcpName || s.interface === hs.interface,
-          );
-          if (found && skipExisting) {
-            return {
-              status: "skipped",
-              message: `DHCP Server pada ${hs.interface} sudah ada`,
-            };
-          }
-          await client.write("/ip/dhcp-server/add", [
-            `=name=${dhcpName}`,
-            `=interface=${hs.interface}`,
-            `=address-pool=${hs.poolName}`,
-            `=lease-time=${hs.dhcpLeaseTime || "1h"}`,
-            "=disabled=no",
-          ]);
-          return {
-            status: "success",
-            message: `DHCP Server "${dhcpName}" aktif di ${hs.interface}`,
-          };
-        },
+        () =>
+          addIfNotExists(client, {
+            printPath: "/ip/dhcp-server/print",
+            addPath: "/ip/dhcp-server/add",
+            exists: (rows) =>
+              rows.some((s) => s.name === dhcpName || s.interface === hs.interface),
+            params: [
+              `=name=${dhcpName}`,
+              `=interface=${hs.interface}`,
+              `=address-pool=${hs.poolName}`,
+              `=lease-time=${hs.dhcpLeaseTime || "1h"}`,
+              "=disabled=no",
+            ],
+            skipExisting,
+            skipMessage: `DHCP Server pada ${hs.interface} sudah ada`,
+            successMessage: `DHCP Server "${dhcpName}" aktif di ${hs.interface}`,
+          }),
       );
 
       await runStep(
@@ -757,28 +665,21 @@ export async function executeSetupPlan(
         "hotspot",
         `DHCP Network (${networkCidr})`,
         `/ip dhcp-server network add address="${networkCidr}" gateway="${gatewayIp}"`,
-        async () => {
-          const nets = await client
-            .write<RawRosRecord>("/ip/dhcp-server/network/print")
-            .catch(() => []);
-          const found = nets.some((n) => n.address === networkCidr);
-          if (found && skipExisting) {
-            return {
-              status: "skipped",
-              message: `DHCP Network ${networkCidr} sudah ada`,
-            };
-          }
-          await client.write("/ip/dhcp-server/network/add", [
-            `=address=${networkCidr}`,
-            `=gateway=${gatewayIp}`,
-            `=dns-server=${dnsList}`,
-            "=comment=Hotspot Network",
-          ]);
-          return {
-            status: "success",
-            message: `DHCP Network ${networkCidr} (gw ${gatewayIp}) ditambahkan`,
-          };
-        },
+        () =>
+          addIfNotExists(client, {
+            printPath: "/ip/dhcp-server/network/print",
+            addPath: "/ip/dhcp-server/network/add",
+            exists: (rows) => rows.some((n) => n.address === networkCidr),
+            params: [
+              `=address=${networkCidr}`,
+              `=gateway=${gatewayIp}`,
+              `=dns-server=${dnsList}`,
+              "=comment=Hotspot Network",
+            ],
+            skipExisting,
+            skipMessage: `DHCP Network ${networkCidr} sudah ada`,
+            successMessage: `DHCP Network ${networkCidr} (gw ${gatewayIp}) ditambahkan`,
+          }),
       );
     }
 
@@ -787,29 +688,22 @@ export async function executeSetupPlan(
       "hotspot",
       `Hotspot Server Profile (${hs.profileName})`,
       `/ip hotspot profile add name="${hs.profileName}" hotspot-address="${gatewayIp}" dns-name="${hs.dnsName}"`,
-      async () => {
-        const profs = await client
-          .write<RawRosRecord>("/ip/hotspot/profile/print")
-          .catch(() => []);
-        const found = profs.some((p) => p.name === hs.profileName);
-        if (found && skipExisting) {
-          return {
-            status: "skipped",
-            message: `Hotspot profile "${hs.profileName}" sudah ada`,
-          };
-        }
-        await client.write("/ip/hotspot/profile/add", [
-          `=name=${hs.profileName}`,
-          `=hotspot-address=${gatewayIp}`,
-          `=dns-name=${hs.dnsName}`,
-          `=html-directory=${hs.htmlDirectory || "hotspot"}`,
-          `=login-by=${hs.loginBy || "http-chap,http-pap,cookie,mac-cookie"}`,
-        ]);
-        return {
-          status: "success",
-          message: `Hotspot Server Profile "${hs.profileName}" dibuat`,
-        };
-      },
+      () =>
+        addIfNotExists(client, {
+          printPath: "/ip/hotspot/profile/print",
+          addPath: "/ip/hotspot/profile/add",
+          exists: (rows) => rows.some((p) => p.name === hs.profileName),
+          params: [
+            `=name=${hs.profileName}`,
+            `=hotspot-address=${gatewayIp}`,
+            `=dns-name=${hs.dnsName}`,
+            `=html-directory=${hs.htmlDirectory || "hotspot"}`,
+            `=login-by=${hs.loginBy || "http-chap,http-pap,cookie,mac-cookie"}`,
+          ],
+          skipExisting,
+          skipMessage: `Hotspot profile "${hs.profileName}" sudah ada`,
+          successMessage: `Hotspot Server Profile "${hs.profileName}" dibuat`,
+        }),
     );
 
     await runStep(
@@ -817,31 +711,23 @@ export async function executeSetupPlan(
       "hotspot",
       `Hotspot Server (${hs.serverName})`,
       `/ip hotspot add name="${hs.serverName}" interface="${hs.interface}" address-pool="${hs.poolName}"`,
-      async () => {
-        const servers = await client
-          .write<RawRosRecord>("/ip/hotspot/print")
-          .catch(() => []);
-        const found = servers.some(
-          (s) => s.name === hs.serverName || s.interface === hs.interface,
-        );
-        if (found && skipExisting) {
-          return {
-            status: "skipped",
-            message: `Hotspot Server "${hs.serverName}" / interface ${hs.interface} sudah ada`,
-          };
-        }
-        await client.write("/ip/hotspot/add", [
-          `=name=${hs.serverName}`,
-          `=interface=${hs.interface}`,
-          `=address-pool=${hs.poolName}`,
-          `=profile=${hs.profileName}`,
-          "=disabled=no",
-        ]);
-        return {
-          status: "success",
-          message: `Hotspot Server "${hs.serverName}" aktif di ${hs.interface}`,
-        };
-      },
+      () =>
+        addIfNotExists(client, {
+          printPath: "/ip/hotspot/print",
+          addPath: "/ip/hotspot/add",
+          exists: (rows) =>
+            rows.some((s) => s.name === hs.serverName || s.interface === hs.interface),
+          params: [
+            `=name=${hs.serverName}`,
+            `=interface=${hs.interface}`,
+            `=address-pool=${hs.poolName}`,
+            `=profile=${hs.profileName}`,
+            "=disabled=no",
+          ],
+          skipExisting,
+          skipMessage: `Hotspot Server "${hs.serverName}" / interface ${hs.interface} sudah ada`,
+          successMessage: `Hotspot Server "${hs.serverName}" aktif di ${hs.interface}`,
+        }),
     );
 
     if (hs.defaultUserProfiles.length > 0) {
@@ -856,12 +742,8 @@ export async function executeSetupPlan(
           `User Profile Voucher (${up.name})`,
           `/ip hotspot user profile add name="${up.name}"`,
           async () => {
-            const found = existingUserProfiles.some((p) => p.name === up.name);
-            if (found && skipExisting) {
-              return {
-                status: "skipped",
-                message: `User Profile "${up.name}" sudah ada`,
-              };
+            if (existingUserProfiles.some((p) => p.name === up.name) && skipExisting) {
+              return { status: "skipped", message: `User Profile "${up.name}" sudah ada` };
             }
             await client.addHotspotUserProfile({
               name: up.name,
@@ -896,29 +778,36 @@ export async function executeSetupPlan(
       "pppoe",
       `IP Pool PPPoE (${ppp.poolName})`,
       `/ip pool add name="${ppp.poolName}" ranges="${ppp.poolRange}"`,
-      async () => {
-        const pools = await client
-          .write<RawRosRecord>("/ip/pool/print")
-          .catch(() => []);
-        const found = pools.some((p) => p.name === ppp.poolName);
-        if (found && skipExisting) {
-          return {
-            status: "skipped",
-            message: `IP Pool "${ppp.poolName}" sudah ada`,
-          };
-        }
-        await client.write("/ip/pool/add", [
-          `=name=${ppp.poolName}`,
-          `=ranges=${ppp.poolRange}`,
-        ]);
-        return {
-          status: "success",
-          message: `Pool PPPoE "${ppp.poolName}" (${ppp.poolRange}) dibuat`,
-        };
-      },
+      () =>
+        addIfNotExists(client, {
+          printPath: "/ip/pool/print",
+          addPath: "/ip/pool/add",
+          exists: (rows) => rows.some((p) => p.name === ppp.poolName),
+          params: [`=name=${ppp.poolName}`, `=ranges=${ppp.poolRange}`],
+          skipExisting,
+          skipMessage: `IP Pool "${ppp.poolName}" sudah ada`,
+          successMessage: `Pool PPPoE "${ppp.poolName}" (${ppp.poolRange}) dibuat`,
+        }),
     );
 
     const existingPppProfiles = await client.getPppProfiles().catch(() => []);
+
+    const createPppProfile = (
+      name: string,
+      rateLimit?: string,
+      comment?: string,
+    ) => {
+      const params = [
+        `=name=${name}`,
+        `=local-address=${ppp.localAddress}`,
+        `=remote-address=${ppp.poolName}`,
+        `=dns-server=${pppDns}`,
+        "=only-one=yes",
+      ];
+      if (rateLimit?.trim()) params.push(`=rate-limit=${rateLimit.trim()}`);
+      if (comment?.trim()) params.push(`=comment=${comment.trim()}`);
+      return params;
+    };
 
     await runStep(
       "pppoe-default-profile",
@@ -926,22 +815,16 @@ export async function executeSetupPlan(
       `Default PPP Profile (${ppp.defaultProfileName})`,
       `/ppp profile add name="${ppp.defaultProfileName}" local-address="${ppp.localAddress}" remote-address="${ppp.poolName}"`,
       async () => {
-        const found = existingPppProfiles.some(
-          (p) => p.name === ppp.defaultProfileName,
-        );
-        if (found && skipExisting) {
+        if (
+          existingPppProfiles.some((p) => p.name === ppp.defaultProfileName) &&
+          skipExisting
+        ) {
           return {
             status: "skipped",
             message: `PPP Profile "${ppp.defaultProfileName}" sudah ada`,
           };
         }
-        await client.write("/ppp/profile/add", [
-          `=name=${ppp.defaultProfileName}`,
-          `=local-address=${ppp.localAddress}`,
-          `=remote-address=${ppp.poolName}`,
-          `=dns-server=${pppDns}`,
-          "=only-one=yes",
-        ]);
+        await client.write("/ppp/profile/add", createPppProfile(ppp.defaultProfileName));
         return {
           status: "success",
           message: `PPP Profile "${ppp.defaultProfileName}" dibuat`,
@@ -956,27 +839,13 @@ export async function executeSetupPlan(
         `Profil Paket PPPoE (${prof.name})`,
         `/ppp profile add name="${prof.name}" rate-limit="${prof.rateLimit || ""}"`,
         async () => {
-          const found = existingPppProfiles.some((p) => p.name === prof.name);
-          if (found && skipExisting) {
-            return {
-              status: "skipped",
-              message: `PPP Profile "${prof.name}" sudah ada`,
-            };
+          if (existingPppProfiles.some((p) => p.name === prof.name) && skipExisting) {
+            return { status: "skipped", message: `PPP Profile "${prof.name}" sudah ada` };
           }
-          const params = [
-            `=name=${prof.name}`,
-            `=local-address=${ppp.localAddress}`,
-            `=remote-address=${ppp.poolName}`,
-            `=dns-server=${pppDns}`,
-            "=only-one=yes",
-          ];
-          if (prof.rateLimit?.trim()) {
-            params.push(`=rate-limit=${prof.rateLimit.trim()}`);
-          }
-          if (prof.comment?.trim()) {
-            params.push(`=comment=${prof.comment.trim()}`);
-          }
-          await client.write("/ppp/profile/add", params);
+          await client.write(
+            "/ppp/profile/add",
+            createPppProfile(prof.name, prof.rateLimit, prof.comment),
+          );
           return {
             status: "success",
             message: `Profil paket "${prof.name}" (${prof.rateLimit || "unlimited"}) dibuat`,
@@ -990,33 +859,25 @@ export async function executeSetupPlan(
       "pppoe",
       `PPPoE Server (${ppp.serviceName})`,
       `/interface pppoe-server server add service-name="${ppp.serviceName}" interface="${ppp.interface}"`,
-      async () => {
-        const servers = await client
-          .write<RawRosRecord>("/interface/pppoe-server/server/print")
-          .catch(() => []);
-        const found = servers.some(
-          (s) =>
-            s["service-name"] === ppp.serviceName ||
-            s.interface === ppp.interface,
-        );
-        if (found && skipExisting) {
-          return {
-            status: "skipped",
-            message: `PPPoE Server "${ppp.serviceName}" / interface ${ppp.interface} sudah ada`,
-          };
-        }
-        await client.write("/interface/pppoe-server/server/add", [
-          `=service-name=${ppp.serviceName}`,
-          `=interface=${ppp.interface}`,
-          `=default-profile=${ppp.defaultProfileName}`,
-          `=one-session-per-host=${ppp.oneSessionPerHost ? "yes" : "no"}`,
-          "=disabled=no",
-        ]);
-        return {
-          status: "success",
-          message: `PPPoE Server "${ppp.serviceName}" aktif di ${ppp.interface}`,
-        };
-      },
+      () =>
+        addIfNotExists(client, {
+          printPath: "/interface/pppoe-server/server/print",
+          addPath: "/interface/pppoe-server/server/add",
+          exists: (rows) =>
+            rows.some(
+              (s) => s["service-name"] === ppp.serviceName || s.interface === ppp.interface,
+            ),
+          params: [
+            `=service-name=${ppp.serviceName}`,
+            `=interface=${ppp.interface}`,
+            `=default-profile=${ppp.defaultProfileName}`,
+            `=one-session-per-host=${ppp.oneSessionPerHost ? "yes" : "no"}`,
+            "=disabled=no",
+          ],
+          skipExisting,
+          skipMessage: `PPPoE Server "${ppp.serviceName}" / interface ${ppp.interface} sudah ada`,
+          successMessage: `PPPoE Server "${ppp.serviceName}" aktif di ${ppp.interface}`,
+        }),
     );
   }
 
@@ -1044,31 +905,22 @@ export async function executeSetupPlan(
     for (const item of assignments) {
       const cmdPreview = `/interface bridge port add bridge="${item.bridge}" interface="${item.port}"`;
       try {
-        const exists = existingBridgePorts.some(
-          (p) => p.interface === item.port,
-        );
-        if (exists && skipExisting) {
-          recordStep(
-            `bridge-port-${item.bridge}-${item.port}`,
-            "bridge",
-            `Port ${item.port} -> ${item.bridge}`,
-            "skipped",
-            `Port "${item.port}" sudah terpasang ke bridge`,
-            cmdPreview,
-          );
-          continue;
-        }
-
-        await client.write("/interface/bridge/port/add", [
-          `=bridge=${item.bridge}`,
-          `=interface=${item.port}`,
-        ]);
+        const outcome = await addIfNotExists(client, {
+          printPath: "/interface/bridge/port/print",
+          addPath: "/interface/bridge/port/add",
+          cachedRows: existingBridgePorts,
+          exists: (rows) => rows.some((p) => p.interface === item.port),
+          params: [`=bridge=${item.bridge}`, `=interface=${item.port}`],
+          skipExisting,
+          skipMessage: `Port "${item.port}" sudah terpasang ke bridge`,
+          successMessage: `Port "${item.port}" digabungkan ke ${item.bridge}`,
+        });
         recordStep(
           `bridge-port-${item.bridge}-${item.port}`,
           "bridge",
           `Port ${item.port} -> ${item.bridge}`,
-          "success",
-          `Port "${item.port}" digabungkan ke ${item.bridge}`,
+          outcome.status,
+          outcome.message,
           cmdPreview,
         );
       } catch (error) {
@@ -1095,17 +947,15 @@ export async function executeSetupPlan(
     }
   }
 
-  const summary = {
-    total: steps.length,
-    success: steps.filter((s) => s.status === "success").length,
-    skipped: steps.filter((s) => s.status === "skipped").length,
-    warning: steps.filter((s) => s.status === "warning").length,
-    failed: steps.filter((s) => s.status === "failed").length,
-  };
-
   return {
     backupName,
     steps,
-    summary,
+    summary: {
+      total: steps.length,
+      success: steps.filter((s) => s.status === "success").length,
+      skipped: steps.filter((s) => s.status === "skipped").length,
+      warning: steps.filter((s) => s.status === "warning").length,
+      failed: steps.filter((s) => s.status === "failed").length,
+    },
   };
 }

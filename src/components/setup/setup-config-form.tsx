@@ -67,6 +67,34 @@ const VIRTUAL_TYPES = new Set([
   "gre-tunnel",
 ]);
 
+function ModuleCardHeader({
+  title,
+  toggleId,
+  checked,
+  onCheckedChange,
+}: {
+  title: string;
+  toggleId: string;
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+}) {
+  return (
+    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
+      <CardTitle className="text-base">{title}</CardTitle>
+      <div className="flex items-center gap-2">
+        <Label htmlFor={toggleId} className="text-xs">
+          Aktifkan
+        </Label>
+        <Switch
+          id={toggleId}
+          checked={checked}
+          onCheckedChange={onCheckedChange}
+        />
+      </div>
+    </CardHeader>
+  );
+}
+
 export function SetupConfigForm({
   config,
   inspection,
@@ -166,24 +194,17 @@ export function SetupConfigForm({
         {/* SYSTEM & DNS TAB */}
         <TabsContent value="system">
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
-              <CardTitle className="text-base">System, Clock & DNS</CardTitle>
-              <div className="flex items-center gap-2">
-                <Label htmlFor="toggle-system" className="text-xs">
-                  Aktifkan
-                </Label>
-                <Switch
-                  id="toggle-system"
-                  checked={config.system.enabled}
-                  onCheckedChange={(checked) =>
-                    onChange({
-                      ...config,
-                      system: { ...config.system, enabled: checked },
-                    })
-                  }
-                />
-              </div>
-            </CardHeader>
+            <ModuleCardHeader
+              title="System, Clock & DNS"
+              toggleId="toggle-system"
+              checked={config.system.enabled}
+              onCheckedChange={(checked) =>
+                onChange({
+                  ...config,
+                  system: { ...config.system, enabled: checked },
+                })
+              }
+            />
             <CardContent className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2">
                 <Label>Router Identity</Label>
@@ -302,26 +323,17 @@ export function SetupConfigForm({
         {/* WAN TAB */}
         <TabsContent value="wan">
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
-              <CardTitle className="text-base">
-                WAN / Sumber Internet & NAT
-              </CardTitle>
-              <div className="flex items-center gap-2">
-                <Label htmlFor="toggle-wan" className="text-xs">
-                  Aktifkan
-                </Label>
-                <Switch
-                  id="toggle-wan"
-                  checked={config.wan.enabled}
-                  onCheckedChange={(checked) =>
-                    onChange({
-                      ...config,
-                      wan: { ...config.wan, enabled: checked },
-                    })
-                  }
-                />
-              </div>
-            </CardHeader>
+            <ModuleCardHeader
+              title="WAN / Sumber Internet & NAT"
+              toggleId="toggle-wan"
+              checked={config.wan.enabled}
+              onCheckedChange={(checked) =>
+                onChange({
+                  ...config,
+                  wan: { ...config.wan, enabled: checked },
+                })
+              }
+            />
             <CardContent className="space-y-4">
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-2">
@@ -538,26 +550,17 @@ export function SetupConfigForm({
         {/* BRIDGE & PORTS TAB */}
         <TabsContent value="bridge">
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
-              <CardTitle className="text-base">
-                Bridge & Pemetaan Port Fisik
-              </CardTitle>
-              <div className="flex items-center gap-2">
-                <Label htmlFor="toggle-bridge" className="text-xs">
-                  Aktifkan
-                </Label>
-                <Switch
-                  id="toggle-bridge"
-                  checked={config.bridge.enabled}
-                  onCheckedChange={(checked) =>
-                    onChange({
-                      ...config,
-                      bridge: { ...config.bridge, enabled: checked },
-                    })
-                  }
-                />
-              </div>
-            </CardHeader>
+            <ModuleCardHeader
+              title="Bridge & Pemetaan Port Fisik"
+              toggleId="toggle-bridge"
+              checked={config.bridge.enabled}
+              onCheckedChange={(checked) =>
+                onChange({
+                  ...config,
+                  bridge: { ...config.bridge, enabled: checked },
+                })
+              }
+            />
             <CardContent className="space-y-4">
               {config.bridge.bridges.map((br, idx) => (
                 <div key={idx} className="space-y-3 rounded-lg border p-4">
@@ -708,26 +711,17 @@ export function SetupConfigForm({
         {/* P2P STATIC (/30) TAB */}
         <TabsContent value="p2p">
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
-              <CardTitle className="text-base">
-                Point-to-Point Static (/30) Downlink & Route
-              </CardTitle>
-              <div className="flex items-center gap-2">
-                <Label htmlFor="toggle-p2p" className="text-xs">
-                  Aktifkan
-                </Label>
-                <Switch
-                  id="toggle-p2p"
-                  checked={config.p2p.enabled}
-                  onCheckedChange={(checked) =>
-                    onChange({
-                      ...config,
-                      p2p: { ...config.p2p, enabled: checked },
-                    })
-                  }
-                />
-              </div>
-            </CardHeader>
+            <ModuleCardHeader
+              title="Point-to-Point Static (/30) Downlink & Route"
+              toggleId="toggle-p2p"
+              checked={config.p2p.enabled}
+              onCheckedChange={(checked) =>
+                onChange({
+                  ...config,
+                  p2p: { ...config.p2p, enabled: checked },
+                })
+              }
+            />
             <CardContent className="space-y-4">
               {config.p2p.links.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
@@ -890,26 +884,17 @@ export function SetupConfigForm({
         {/* HOTSPOT VOUCHER TAB */}
         <TabsContent value="hotspot">
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
-              <CardTitle className="text-base">
-                Hotspot Server & Voucher Setup
-              </CardTitle>
-              <div className="flex items-center gap-2">
-                <Label htmlFor="toggle-hotspot" className="text-xs">
-                  Aktifkan
-                </Label>
-                <Switch
-                  id="toggle-hotspot"
-                  checked={config.hotspot.enabled}
-                  onCheckedChange={(checked) =>
-                    onChange({
-                      ...config,
-                      hotspot: { ...config.hotspot, enabled: checked },
-                    })
-                  }
-                />
-              </div>
-            </CardHeader>
+            <ModuleCardHeader
+              title="Hotspot Server & Voucher Setup"
+              toggleId="toggle-hotspot"
+              checked={config.hotspot.enabled}
+              onCheckedChange={(checked) =>
+                onChange({
+                  ...config,
+                  hotspot: { ...config.hotspot, enabled: checked },
+                })
+              }
+            />
             <CardContent className="space-y-4">
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-2">
@@ -1235,26 +1220,17 @@ export function SetupConfigForm({
         {/* PPPOE SERVER TAB */}
         <TabsContent value="pppoe">
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
-              <CardTitle className="text-base">
-                PPPoE Server (Pelanggan Rumahan)
-              </CardTitle>
-              <div className="flex items-center gap-2">
-                <Label htmlFor="toggle-pppoe" className="text-xs">
-                  Aktifkan
-                </Label>
-                <Switch
-                  id="toggle-pppoe"
-                  checked={config.pppoeServer.enabled}
-                  onCheckedChange={(checked) =>
-                    onChange({
-                      ...config,
-                      pppoeServer: { ...config.pppoeServer, enabled: checked },
-                    })
-                  }
-                />
-              </div>
-            </CardHeader>
+            <ModuleCardHeader
+              title="PPPoE Server (Pelanggan Rumahan)"
+              toggleId="toggle-pppoe"
+              checked={config.pppoeServer.enabled}
+              onCheckedChange={(checked) =>
+                onChange({
+                  ...config,
+                  pppoeServer: { ...config.pppoeServer, enabled: checked },
+                })
+              }
+            />
             <CardContent className="space-y-4">
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-2">
@@ -1525,7 +1501,12 @@ export function SetupConfigForm({
       {/* Save Custom Template Dialog */}
       <Dialog open={saveDialogOpen} onOpenChange={setSaveDialogOpen}>
         <DialogContent>
-          <form onSubmit={handleSaveTemplateSubmit} className="space-y-4">
+          <form
+            onSubmit={(e) => {
+              void handleSaveTemplateSubmit(e);
+            }}
+            className="space-y-4"
+          >
             <DialogHeader>
               <DialogTitle>Simpan sebagai Custom Template</DialogTitle>
               <DialogDescription>

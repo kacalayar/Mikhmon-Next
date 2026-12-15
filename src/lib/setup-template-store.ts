@@ -104,8 +104,13 @@ export async function getCustomTemplates(): Promise<SetupTemplate[]> {
 }
 
 export async function getAllSetupTemplates(): Promise<SetupTemplate[]> {
-  const custom = await getCustomTemplates();
-  return [...BUILT_IN_SETUP_TEMPLATES, ...custom];
+  try {
+    const custom = await getCustomTemplates();
+    return [...BUILT_IN_SETUP_TEMPLATES, ...custom];
+  } catch (err) {
+    console.warn("Failed to load custom templates, returning built-in presets only:", err);
+    return [...BUILT_IN_SETUP_TEMPLATES];
+  }
 }
 
 export async function createCustomTemplate(input: {
