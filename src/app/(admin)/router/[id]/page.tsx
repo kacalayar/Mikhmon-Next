@@ -64,7 +64,7 @@ export default function EditRouterPage({
         setLoading(false);
       }
     }
-    loadRouter();
+    void loadRouter();
   }, [id, router]);
 
   async function handleSave(e: React.FormEvent) {

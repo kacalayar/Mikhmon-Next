@@ -59,8 +59,10 @@ export default function HotspotActivePage() {
         if (active) setLoading(false);
       }
     };
-    load();
-    const interval = setInterval(load, 5000);
+    void load();
+    const interval = setInterval(() => {
+      void load();
+    }, 5000);
     return () => {
       active = false;
       clearInterval(interval);

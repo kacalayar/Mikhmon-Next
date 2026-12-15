@@ -50,7 +50,7 @@ export default function HotspotProfilesPage() {
       }
     }
 
-    loadData();
+    void loadData();
 
     return () => {
       isMounted = false;
@@ -68,7 +68,7 @@ export default function HotspotProfilesPage() {
 
       if (data.success) {
         toast.success("Profile deleted");
-        refreshProfiles();
+        void refreshProfiles();
       } else {
         toast.error(data.error || "Failed to delete profile");
       }

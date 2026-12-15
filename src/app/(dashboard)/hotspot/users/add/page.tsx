@@ -70,7 +70,7 @@ export default function AddUserPage() {
         setLoading(false);
       }
     }
-    loadData();
+    void loadData();
   }, []);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -165,6 +165,12 @@ export default function AddUserPage() {
                   </Button>
                 </div>
                 <table className="w-full">
+                  <thead className="sr-only">
+                    <tr>
+                      <th scope="col">Field</th>
+                      <th scope="col">Value</th>
+                    </tr>
+                  </thead>
                   <tbody className="divide-y">
                     <tr>
                       <td className="py-3 pr-4 align-middle w-32">Server</td>

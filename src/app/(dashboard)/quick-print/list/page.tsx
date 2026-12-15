@@ -79,7 +79,7 @@ export default function QuickPrintListPage() {
 
   useEffect(() => {
     let active = true;
-    (async () => {
+    void (async () => {
       try {
         const [packagesRes, profilesRes, serversRes] = await Promise.all([
           fetch("/api/quick-print"),

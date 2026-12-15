@@ -53,7 +53,7 @@ export default function SchedulerPage() {
 
   useEffect(() => {
     let active = true;
-    (async () => {
+    void (async () => {
       try {
         const res = await fetch("/api/system/scheduler");
         const data = await res.json();

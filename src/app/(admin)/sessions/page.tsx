@@ -63,7 +63,7 @@ export default function SessionsPage() {
 
   useEffect(() => {
     let active = true;
-    (async () => {
+    void (async () => {
       try {
         const res = await fetch("/api/routers");
         const data = await res.json();
@@ -89,7 +89,7 @@ export default function SessionsPage() {
       const result = await res.json();
       if (result.success) {
         toast.success("Router berhasil dihapus");
-        fetchRouters();
+        void fetchRouters();
       } else {
         toast.error(result.error || "Gagal menghapus router");
       }

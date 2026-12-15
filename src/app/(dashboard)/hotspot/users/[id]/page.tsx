@@ -126,7 +126,7 @@ export default function EditUserPage({
         setLoading(false);
       }
     }
-    loadData();
+    void loadData();
   }, [decodedId, router]);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -276,6 +276,12 @@ export default function EditUserPage({
                 </div>
 
                 <table className="w-full">
+                  <thead className="sr-only">
+                    <tr>
+                      <th scope="col">Field</th>
+                      <th scope="col">Value</th>
+                    </tr>
+                  </thead>
                   <tbody className="divide-y">
                     <tr>
                       <td className="w-36 py-3 pr-4 align-middle">Server</td>

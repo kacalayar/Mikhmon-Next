@@ -72,7 +72,7 @@ function SettingsContent() {
         setLoading(false);
       }
     }
-    fetchRouter();
+    void fetchRouter();
   }, [routerId, router]);
 
   async function handleSave() {

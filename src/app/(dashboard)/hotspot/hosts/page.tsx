@@ -37,7 +37,7 @@ export default function HotspotHostsPage() {
 
   useEffect(() => {
     let active = true;
-    (async () => {
+    void (async () => {
       try {
         let url = "/api/hotspot/hosts";
         if (filter === "authorized") {

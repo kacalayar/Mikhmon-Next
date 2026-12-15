@@ -85,7 +85,7 @@ export default function ReportPage() {
 
   useEffect(() => {
     let active = true;
-    (async () => {
+    void (async () => {
       try {
         let url = "/api/report/selling";
         if (filterParams.idhr) url += `?idhr=${filterParams.idhr}`;

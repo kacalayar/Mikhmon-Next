@@ -63,7 +63,7 @@ export default function PPPSecretsPage() {
 
   useEffect(() => {
     let active = true;
-    (async () => {
+    void (async () => {
       try {
         const [secRes, profRes] = await Promise.all([
           fetch("/api/ppp/secrets"),

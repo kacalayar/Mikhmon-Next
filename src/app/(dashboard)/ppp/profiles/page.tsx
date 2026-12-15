@@ -50,7 +50,7 @@ export default function PPPProfilesPage() {
 
   useEffect(() => {
     let active = true;
-    (async () => {
+    void (async () => {
       try {
         const res = await fetch("/api/ppp/profiles");
         const data = await res.json();

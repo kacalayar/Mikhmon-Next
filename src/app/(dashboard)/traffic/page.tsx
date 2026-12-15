@@ -63,7 +63,7 @@ export default function TrafficPage() {
       }
     }
 
-    loadInterfaces();
+    void loadInterfaces();
   }, []);
 
   useEffect(() => {

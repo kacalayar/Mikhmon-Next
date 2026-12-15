@@ -29,7 +29,7 @@ export default function HotspotCookiesPage() {
 
   useEffect(() => {
     let active = true;
-    (async () => {
+    void (async () => {
       try {
         const res = await fetch("/api/hotspot/cookies");
         const data = await res.json();

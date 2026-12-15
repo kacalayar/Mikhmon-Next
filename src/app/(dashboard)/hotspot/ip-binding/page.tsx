@@ -59,7 +59,7 @@ export default function IPBindingPage() {
 
   useEffect(() => {
     let active = true;
-    (async () => {
+    void (async () => {
       try {
         const res = await fetch("/api/hotspot/ip-binding");
         const data = await res.json();

@@ -66,7 +66,7 @@ export default function SessionSettingsPage() {
         setLoading(false);
       }
     }
-    loadCurrentRouter();
+    void loadCurrentRouter();
   }, [router]);
 
   async function handleSave(e: React.FormEvent) {

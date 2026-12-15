@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { withRouterClient } from "@/lib/session";
+import { withRouterClient, withRouterDeleteById } from "@/lib/session";
 import {
   validateInput,
-  idParamSchema,
   quickPrintSchema,
 } from "@/lib/validations";
 
@@ -103,29 +102,10 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  return withRouterClient(
+  return withRouterDeleteById(
     request,
-    "api",
+    "/system/script/remove",
     "Failed to delete package",
-    async ({ client, headers }) => {
-      const { searchParams } = new URL(request.url);
-      const id = searchParams.get("id");
-
-      const validation = validateInput(idParamSchema, id);
-      if (!validation.success) {
-        return NextResponse.json(
-          { success: false, error: validation.error },
-          { status: 400, headers },
-        );
-      }
-
-      await client.write("/system/script/remove", [
-        `=.id=${validation.data}`,
-      ]);
-      return NextResponse.json(
-        { success: true, message: "Package deleted" },
-        { headers },
-      );
-    },
+    "Package deleted",
   );
 }

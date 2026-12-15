@@ -88,7 +88,7 @@ export default function GenerateUsersPage() {
         setLoading(false);
       }
     }
-    loadData();
+    void loadData();
   }, []);
 
   function generateChars(length: number, mode: string): string {

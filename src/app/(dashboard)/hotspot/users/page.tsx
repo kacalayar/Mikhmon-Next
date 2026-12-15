@@ -162,7 +162,7 @@ export default function HotspotUsersPage() {
       }
     }
 
-    loadData();
+    void loadData();
 
     return () => {
       isMounted = false;

@@ -30,7 +30,7 @@ export default function PPPActivePage() {
 
   useEffect(() => {
     let mounted = true;
-    (async () => {
+    void (async () => {
       try {
         const res = await fetch("/api/ppp/active");
         const data = await res.json();

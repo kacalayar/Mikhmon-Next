@@ -42,7 +42,7 @@ export default function VouchersPage() {
 
   useEffect(() => {
     let active = true;
-    (async () => {
+    void (async () => {
       try {
         const [usersRes, profilesRes] = await Promise.all([
           fetch("/api/hotspot/users"),

@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { withRouterClient } from "@/lib/session";
-import { validateInput, idParamSchema } from "@/lib/validations";
+import { withRouterClient, withRouterDeleteById } from "@/lib/session";
 
 export async function GET(request: NextRequest) {
   return withRouterClient(
@@ -15,27 +14,10 @@ export async function GET(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  return withRouterClient(
+  return withRouterDeleteById(
     request,
-    "api",
+    "/ppp/active/remove",
     "Failed to disconnect PPP session",
-    async ({ client, headers }) => {
-      const { searchParams } = new URL(request.url);
-      const id = searchParams.get("id");
-
-      const validation = validateInput(idParamSchema, id);
-      if (!validation.success) {
-        return NextResponse.json(
-          { success: false, error: validation.error },
-          { status: 400, headers },
-        );
-      }
-
-      await client.removePppActive(validation.data);
-      return NextResponse.json(
-        { success: true, message: "PPP session disconnected" },
-        { headers },
-      );
-    },
+    "PPP session disconnected",
   );
 }

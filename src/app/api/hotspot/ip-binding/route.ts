@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { withRouterClient } from "@/lib/session";
+import { withRouterClient, withRouterDeleteById } from "@/lib/session";
 import {
   validateInput,
-  idParamSchema,
   ipBindingActionSchema,
   ipBindingSchema,
 } from "@/lib/validations";
@@ -93,29 +92,10 @@ export async function PUT(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  return withRouterClient(
+  return withRouterDeleteById(
     request,
-    "api",
+    "/ip/hotspot/ip-binding/remove",
     "Failed to delete binding",
-    async ({ client, headers }) => {
-      const { searchParams } = new URL(request.url);
-      const id = searchParams.get("id");
-
-      const validation = validateInput(idParamSchema, id);
-      if (!validation.success) {
-        return NextResponse.json(
-          { success: false, error: validation.error },
-          { status: 400, headers },
-        );
-      }
-
-      await client.write("/ip/hotspot/ip-binding/remove", [
-        `=.id=${validation.data}`,
-      ]);
-      return NextResponse.json(
-        { success: true, message: "Binding deleted" },
-        { headers },
-      );
-    },
+    "Binding deleted",
   );
 }

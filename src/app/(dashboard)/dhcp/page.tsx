@@ -34,7 +34,7 @@ export default function DHCPPage() {
 
   useEffect(() => {
     let active = true;
-    (async () => {
+    void (async () => {
       try {
         const res = await fetch("/api/dhcp/leases");
         const data = await res.json();

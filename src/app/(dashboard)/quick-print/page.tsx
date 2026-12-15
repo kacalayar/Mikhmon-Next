@@ -66,7 +66,7 @@ export default function QuickPrintPage() {
         setLoading(false);
       }
     }
-    loadData();
+    void loadData();
   }, []);
 
   const handlePrint = useCallback(

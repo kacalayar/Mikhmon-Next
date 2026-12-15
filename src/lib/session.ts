@@ -4,6 +4,7 @@ import { encryptSessionData, decryptSessionData } from "./crypto";
 import { createRouterOSClient } from "./routeros";
 import type { RouterOSConfig } from "./routeros";
 import { withRateLimit, type RateLimitType } from "./rate-limit";
+import { idParamSchema, validateInput } from "./validations";
 
 const SESSION_COOKIE_NAME = "mikhmon_session";
 const SESSION_MAX_AGE = 60 * 60 * 24; // 24 hours
@@ -141,4 +142,34 @@ export async function withRouterClient(
   } finally {
     await client.disconnect().catch(() => {});
   }
+}
+
+export async function withRouterDeleteById(
+  request: Request,
+  removeCommand: string,
+  errorMessage: string,
+  successMessage: string,
+  limitType: RateLimitType = "api",
+): Promise<NextResponse> {
+  return withRouterClient(
+    request,
+    limitType,
+    errorMessage,
+    async ({ client, headers }) => {
+      const { searchParams } = new URL(request.url);
+      const validation = validateInput(idParamSchema, searchParams.get("id"));
+      if (!validation.success) {
+        return NextResponse.json(
+          { success: false, error: validation.error },
+          { status: 400, headers },
+        );
+      }
+
+      await client.write(removeCommand, [`=.id=${validation.data}`]);
+      return NextResponse.json(
+        { success: true, message: successMessage },
+        { headers },
+      );
+    },
+  );
 }

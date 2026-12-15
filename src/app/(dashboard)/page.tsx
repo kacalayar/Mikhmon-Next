@@ -143,10 +143,14 @@ export default function DashboardPage() {
       }
     };
 
-    loadDashboard();
-    loadLogs();
-    const dashInterval = setInterval(loadDashboard, reloadMs);
-    const logInterval = setInterval(loadLogs, 30000);
+    void loadDashboard();
+    void loadLogs();
+    const dashInterval = setInterval(() => {
+      void loadDashboard();
+    }, reloadMs);
+    const logInterval = setInterval(() => {
+      void loadLogs();
+    }, 30000);
     return () => {
       active = false;
       clearInterval(dashInterval);
@@ -174,8 +178,10 @@ export default function DashboardPage() {
         console.error("Failed to fetch traffic");
       }
     };
-    loadTraffic();
-    const trafficInterval = setInterval(loadTraffic, 8000);
+    void loadTraffic();
+    const trafficInterval = setInterval(() => {
+      void loadTraffic();
+    }, 8000);
     return () => {
       active = false;
       clearInterval(trafficInterval);

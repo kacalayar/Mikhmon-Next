@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { withRouterClient } from "@/lib/session";
-import { validateInput, idParamSchema } from "@/lib/validations";
+import { withRouterClient, withRouterDeleteById } from "@/lib/session";
+import { validateInput } from "@/lib/validations";
 
 const schedulerCreateSchema = z.object({
   name: z.string().min(1, "Name is required").max(100),
@@ -86,29 +86,10 @@ export async function PUT(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  return withRouterClient(
+  return withRouterDeleteById(
     request,
-    "api",
+    "/system/scheduler/remove",
     "Failed to delete scheduler",
-    async ({ client, headers }) => {
-      const { searchParams } = new URL(request.url);
-      const id = searchParams.get("id");
-
-      const validation = validateInput(idParamSchema, id);
-      if (!validation.success) {
-        return NextResponse.json(
-          { success: false, error: validation.error },
-          { status: 400, headers },
-        );
-      }
-
-      await client.write("/system/scheduler/remove", [
-        `=.id=${validation.data}`,
-      ]);
-      return NextResponse.json(
-        { success: true, message: "Scheduler deleted" },
-        { headers },
-      );
-    },
+    "Scheduler deleted",
   );
 }

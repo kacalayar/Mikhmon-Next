@@ -59,7 +59,7 @@ export default function EditProfilePage({
         setLoading(false);
       }
     }
-    loadProfile();
+    void loadProfile();
   }, [id, router]);
 
   if (loading) return <FormSkeleton />;
