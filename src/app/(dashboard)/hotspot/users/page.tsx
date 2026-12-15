@@ -2,7 +2,15 @@
 
 import { useEffect, useState, useMemo, useCallback } from "react";
 import { ColumnDef } from "@tanstack/react-table";
-import { Users, Trash2, Lock, Unlock, Printer, QrCode } from "lucide-react";
+import {
+  Users,
+  Trash2,
+  Lock,
+  Unlock,
+  Printer,
+  QrCode,
+  Bluetooth,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -16,7 +24,16 @@ import { toast } from "sonner";
 import { DataTable } from "@/components/ui/data-table";
 import { DataTableColumnHeader } from "@/components/ui/data-table-column-header";
 import { PageSkeleton } from "@/components/ui/page-skeleton";
-import { printVouchers, VoucherData } from "@/components/print";
+import {
+  printVouchers,
+  printVouchersBluetooth,
+  VoucherData,
+} from "@/components/print";
+import {
+  parseProfileOnLogin,
+  formatUsersAsCsv,
+  formatUsersAsScript,
+} from "@/lib/mikhmon-scripts";
 import Link from "next/link";
 
 import type { HotspotUser, HotspotUserProfile } from "@/types/routeros";
@@ -29,17 +46,44 @@ function formatBytes(bytes: number): string {
   return Math.round((bytes / Math.pow(k, i)) * 100) / 100 + " " + sizes[i];
 }
 
-// Convert HotspotUser to VoucherData
-function userToVoucher(user: HotspotUser): VoucherData {
+function downloadTextFile(content: string, filename: string, mime: string) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// Convert HotspotUser to VoucherData using profile metadata & router settings
+function userToVoucher(
+  user: HotspotUser,
+  profileMap: Map<string, HotspotUserProfile>,
+  dnsName: string,
+  currency: string,
+): VoucherData {
+  const prof = profileMap.get(user.profile);
+  const meta = parseProfileOnLogin(prof?.["on-login"]);
+  const rawPrice = meta.sellingPrice || meta.price;
+  const formattedPrice = rawPrice
+    ? `${currency} ${Number(rawPrice).toLocaleString()}`
+    : undefined;
+
   return {
     username: user.name,
     password: user.password,
     profile: user.profile,
+    validity: meta.validity || undefined,
     timeLimit: user["limit-uptime"],
     dataLimit: user["limit-bytes-total"]
       ? formatBytes(parseInt(user["limit-bytes-total"]))
       : undefined,
-    server: user.comment,
+    price: formattedPrice,
+    server: user.server || user.comment,
+    loginUrl: dnsName
+      ? `http://${dnsName}/login?username=${encodeURIComponent(user.name)}&password=${encodeURIComponent(user.password || "")}`
+      : undefined,
   };
 }
 
@@ -49,7 +93,17 @@ export default function HotspotUsersPage() {
   const [loading, setLoading] = useState(true);
   const [selectedProfile, setSelectedProfile] = useState("all");
   const [selectedComment, setSelectedComment] = useState("all");
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [bulkLoading, setBulkLoading] = useState(false);
   const [routerName, setRouterName] = useState<string>("");
+  const [dnsName, setDnsName] = useState<string>("");
+  const [currency, setCurrency] = useState<string>("Rp");
+
+  const profileMap = useMemo(() => {
+    const map = new Map<string, HotspotUserProfile>();
+    profiles.forEach((p) => map.set(p.name, p));
+    return map;
+  }, [profiles]);
 
   const refreshUsers = useCallback(async () => {
     try {
@@ -92,7 +146,11 @@ export default function HotspotUsersPage() {
             setProfiles(profilesData.data);
           }
           if (dashboardData.success && dashboardData.data?.identity) {
-            setRouterName(dashboardData.data.identity);
+            setRouterName(
+              dashboardData.data.hotspotName || dashboardData.data.identity,
+            );
+            setDnsName(dashboardData.data.dnsName || "");
+            setCurrency(dashboardData.data.currency || "Rp");
           }
           setLoading(false);
         }
@@ -163,9 +221,13 @@ export default function HotspotUsersPage() {
   // Handle print single user - directly opens browser print dialog
   const handlePrintUser = useCallback(
     (user: HotspotUser, withQr: boolean) => {
-      printVouchers([userToVoucher(user)], { routerName, showQr: withQr });
+      printVouchers([userToVoucher(user, profileMap, dnsName, currency)], {
+        routerName,
+        dnsName,
+        showQr: withQr,
+      });
     },
-    [routerName],
+    [routerName, dnsName, currency, profileMap],
   );
 
   // Get unique comments from users
@@ -185,23 +247,213 @@ export default function HotspotUsersPage() {
     return users.filter((user) => user.comment === selectedComment);
   }, [users, selectedComment]);
 
+  const selectedUsers = useMemo(
+    () => filteredUsers.filter((u) => selectedIds.has(u[".id"])),
+    [filteredUsers, selectedIds],
+  );
+
+  const allFilteredSelected =
+    filteredUsers.length > 0 && selectedUsers.length === filteredUsers.length;
+  const someFilteredSelected =
+    selectedUsers.length > 0 && selectedUsers.length < filteredUsers.length;
+
+  const toggleSelectAll = useCallback(() => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (
+        filteredUsers.length > 0 &&
+        filteredUsers.every((u) => next.has(u[".id"]))
+      ) {
+        filteredUsers.forEach((u) => next.delete(u[".id"]));
+      } else {
+        filteredUsers.forEach((u) => next.add(u[".id"]));
+      }
+      return next;
+    });
+  }, [filteredUsers]);
+
+  const toggleSelectOne = useCallback((id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  }, []);
+
   // Handle bulk print - directly opens browser print dialog
   const handleBulkPrint = useCallback(
     (withQr: boolean) => {
-      if (filteredUsers.length === 0) {
+      const targetUsers =
+        selectedUsers.length > 0 ? selectedUsers : filteredUsers;
+      if (targetUsers.length === 0) {
         toast.warning("No users to print");
         return;
       }
-      printVouchers(filteredUsers.map(userToVoucher), {
-        routerName,
-        showQr: withQr,
-      });
+      printVouchers(
+        targetUsers.map((u) =>
+          userToVoucher(u, profileMap, dnsName, currency),
+        ),
+        {
+          routerName,
+          dnsName,
+          showQr: withQr,
+        },
+      );
     },
-    [filteredUsers, routerName],
+    [selectedUsers, filteredUsers, routerName, dnsName, currency, profileMap],
   );
+
+  const handleBulkStatus = useCallback(
+    async (action: "enable" | "disable") => {
+      if (selectedUsers.length === 0) return;
+      setBulkLoading(true);
+      const toastId = toast.loading(
+        `${action === "enable" ? "Enabling" : "Disabling"} ${selectedUsers.length} users...`,
+      );
+      try {
+        const res = await fetch("/api/hotspot/users", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ids: selectedUsers.map((u) => u[".id"]),
+            action,
+          }),
+        });
+        const data = await res.json();
+        if (data.success) {
+          toast.success(data.message, { id: toastId });
+          setSelectedIds(new Set());
+          refreshUsers();
+        } else {
+          toast.error(data.error || "Bulk action failed", { id: toastId });
+        }
+      } catch {
+        toast.error("Bulk action failed", { id: toastId });
+      } finally {
+        setBulkLoading(false);
+      }
+    },
+    [selectedUsers, refreshUsers],
+  );
+
+  const handleBulkDeleteSelected = useCallback(async () => {
+    if (selectedUsers.length === 0) return;
+    if (!confirm(`Delete ${selectedUsers.length} selected users?`)) return;
+    setBulkLoading(true);
+    const toastId = toast.loading(
+      `Deleting ${selectedUsers.length} selected users...`,
+    );
+    try {
+      const res = await fetch("/api/hotspot/users", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: selectedUsers.map((u) => u[".id"]) }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        toast.success(data.message || "Selected users deleted", {
+          id: toastId,
+        });
+        setSelectedIds(new Set());
+        refreshUsers();
+      } else {
+        toast.error(data.error || "Failed to delete selected users", {
+          id: toastId,
+        });
+      }
+    } catch {
+      toast.error("Failed to delete selected users", { id: toastId });
+    } finally {
+      setBulkLoading(false);
+    }
+  }, [selectedUsers, refreshUsers]);
+
+  const handleDeleteByComment = useCallback(async () => {
+    if (selectedComment === "all") {
+      toast.warning("Select a comment first");
+      return;
+    }
+    if (!confirm(`Delete all users with comment "${selectedComment}"?`)) return;
+    const toastId = toast.loading(
+      `Deleting batch "${selectedComment}"...`,
+    );
+    try {
+      const res = await fetch(
+        `/api/hotspot/users?comment=${encodeURIComponent(selectedComment)}`,
+        { method: "DELETE" },
+      );
+      const data = await res.json();
+      if (data.success) {
+        toast.success(data.message || "Users deleted", { id: toastId });
+        setSelectedComment("all");
+        refreshUsers();
+      } else {
+        toast.error(data.error || "Failed to delete users", { id: toastId });
+      }
+    } catch {
+      toast.error("Failed to delete users", { id: toastId });
+    }
+  }, [selectedComment, refreshUsers]);
+
+  const handleDeleteExpired = useCallback(async () => {
+    if (!confirm("Delete all expired hotspot users?")) return;
+    const toastId = toast.loading("Removing expired users...");
+    try {
+      const res = await fetch("/api/hotspot/users?expired=true", {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (data.success) {
+        toast.success(data.message || "Expired users removed", { id: toastId });
+        refreshUsers();
+      } else {
+        toast.error(data.error || "Failed to remove expired users", {
+          id: toastId,
+        });
+      }
+    } catch {
+      toast.error("Failed to remove expired users", { id: toastId });
+    }
+  }, [refreshUsers]);
 
   const columns: ColumnDef<HotspotUser>[] = useMemo(
     () => [
+      {
+        id: "select",
+        enableHiding: false,
+        header: () => (
+          <div className="flex items-center justify-center">
+            <input
+              type="checkbox"
+              checked={allFilteredSelected}
+              ref={(el) => {
+                if (el) el.indeterminate = someFilteredSelected;
+              }}
+              onChange={toggleSelectAll}
+              aria-label="Select all users"
+              className="h-4 w-4 cursor-pointer accent-primary"
+            />
+          </div>
+        ),
+        cell: ({ row }) => {
+          const user = row.original;
+          return (
+            <div className="flex items-center justify-center">
+              <input
+                type="checkbox"
+                checked={selectedIds.has(user[".id"])}
+                onChange={() => toggleSelectOne(user[".id"])}
+                aria-label={`Select ${user.name}`}
+                className="h-4 w-4 cursor-pointer accent-primary"
+              />
+            </div>
+          );
+        },
+      },
       {
         id: "actions",
         header: () => <div className="text-center">{filteredUsers.length}</div>,
@@ -340,7 +592,17 @@ export default function HotspotUsersPage() {
         cell: ({ row }) => row.getValue("comment") || "-",
       },
     ],
-    [filteredUsers, handleDeleteUser, handleToggleUser, handlePrintUser],
+    [
+      filteredUsers.length,
+      allFilteredSelected,
+      someFilteredSelected,
+      selectedIds,
+      toggleSelectAll,
+      toggleSelectOne,
+      handleDeleteUser,
+      handleToggleUser,
+      handlePrintUser,
+    ],
   );
 
   if (loading) {
@@ -365,17 +627,52 @@ export default function HotspotUsersPage() {
               </Link>
               {" | "}
               <button
-                onClick={() => toast.info("Export feature coming soon")}
+                onClick={() => {
+                  if (filteredUsers.length === 0) {
+                    toast.warning("No users to export");
+                    return;
+                  }
+                  const date = new Date().toISOString().split("T")[0];
+                  downloadTextFile(
+                    formatUsersAsScript(filteredUsers),
+                    `export-user-hotspot-${date}.rsc`,
+                    "text/plain;charset=utf-8",
+                  );
+                  toast.success(
+                    `Exported ${filteredUsers.length} users to .rsc`,
+                  );
+                }}
                 className="cursor-pointer hover:underline"
               >
                 Script
               </button>
               {" | "}
               <button
-                onClick={() => toast.info("Export feature coming soon")}
+                onClick={() => {
+                  if (filteredUsers.length === 0) {
+                    toast.warning("No users to export");
+                    return;
+                  }
+                  const date = new Date().toISOString().split("T")[0];
+                  downloadTextFile(
+                    formatUsersAsCsv(filteredUsers),
+                    `export-user-hotspot-${date}.csv`,
+                    "text/csv;charset=utf-8",
+                  );
+                  toast.success(
+                    `Exported ${filteredUsers.length} users to .csv`,
+                  );
+                }}
                 className="cursor-pointer hover:underline"
               >
                 CSV
+              </button>
+              {" | "}
+              <button
+                onClick={handleDeleteExpired}
+                className="cursor-pointer text-destructive hover:underline"
+              >
+                Remove Expired
               </button>
             </span>
           </CardTitle>
@@ -419,7 +716,7 @@ export default function HotspotUsersPage() {
                   </SelectContent>
                 </Select>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Button
                   onClick={() => handleBulkPrint(false)}
                   variant="default"
@@ -436,8 +733,80 @@ export default function HotspotUsersPage() {
                   <QrCode className="mr-1 h-4 w-4" />
                   QR
                 </Button>
+                <Button
+                  onClick={() => {
+                    const targetUsers =
+                      selectedUsers.length > 0 ? selectedUsers : filteredUsers;
+                    if (targetUsers.length === 0) {
+                      toast.warning("No users to print");
+                      return;
+                    }
+                    printVouchersBluetooth(
+                      targetUsers.map((u) =>
+                        userToVoucher(u, profileMap, dnsName, currency),
+                      ),
+                      { routerName, dnsName },
+                    );
+                  }}
+                  variant="outline"
+                  size="sm"
+                >
+                  <Bluetooth className="mr-1 h-4 w-4" />
+                  BT
+                </Button>
+                {selectedComment !== "all" && (
+                  <Button
+                    onClick={handleDeleteByComment}
+                    variant="destructive"
+                    size="sm"
+                  >
+                    <Trash2 className="mr-1 h-4 w-4" />
+                    Delete Batch
+                  </Button>
+                )}
               </div>
             </div>
+            {selectedUsers.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/50 px-3 py-2 text-sm">
+                <span className="font-medium">
+                  {selectedUsers.length} selected
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={bulkLoading}
+                  onClick={() => handleBulkStatus("enable")}
+                >
+                  <Unlock className="mr-1 h-3.5 w-3.5" />
+                  Enable
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={bulkLoading}
+                  onClick={() => handleBulkStatus("disable")}
+                >
+                  <Lock className="mr-1 h-3.5 w-3.5" />
+                  Disable
+                </Button>
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  disabled={bulkLoading}
+                  onClick={handleBulkDeleteSelected}
+                >
+                  <Trash2 className="mr-1 h-3.5 w-3.5" />
+                  Delete Selected
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setSelectedIds(new Set())}
+                >
+                  Clear
+                </Button>
+              </div>
+            )}
             <DataTable
               columns={columns}
               data={filteredUsers}

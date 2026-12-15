@@ -1,7 +1,9 @@
 import { cookies } from "next/headers";
+import { NextResponse } from "next/server";
 import { encryptSessionData, decryptSessionData } from "./crypto";
 import { createRouterOSClient } from "./routeros";
 import type { RouterOSConfig } from "./routeros";
+import { withRateLimit, type RateLimitType } from "./rate-limit";
 
 const SESSION_COOKIE_NAME = "mikhmon_session";
 const SESSION_MAX_AGE = 60 * 60 * 24; // 24 hours
@@ -93,5 +95,50 @@ export async function getAuthenticatedClient() {
   } catch (error) {
     console.error("RouterOS connection error:", error);
     return { client: null, error: "Connection error" };
+  }
+}
+
+export type RouterOSClientInstance = ReturnType<typeof createRouterOSClient>;
+
+/**
+ * Run an API route handler with rate limiting, an authenticated RouterOS client,
+ * and guaranteed disconnect() in a finally block.
+ */
+export async function withRouterClient(
+  request: Request,
+  limitType: RateLimitType,
+  errorMessage: string,
+  handler: (ctx: {
+    client: RouterOSClientInstance;
+    session: RouterSessionData;
+    headers: Record<string, string>;
+  }) => Promise<NextResponse>,
+): Promise<NextResponse> {
+  const rateLimit = withRateLimit(limitType)(request);
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      { success: false, error: "Too many requests" },
+      { status: 429, headers: rateLimit.headers },
+    );
+  }
+
+  const { client, error, session } = await getAuthenticatedClient();
+  if (!client || !session) {
+    return NextResponse.json(
+      { success: false, error: error || "Unauthorized" },
+      { status: 401, headers: rateLimit.headers },
+    );
+  }
+
+  try {
+    return await handler({ client, session, headers: rateLimit.headers });
+  } catch (err) {
+    console.error(`${errorMessage}:`, err);
+    return NextResponse.json(
+      { success: false, error: errorMessage },
+      { status: 500, headers: rateLimit.headers },
+    );
+  } finally {
+    await client.disconnect().catch(() => {});
   }
 }

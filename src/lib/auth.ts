@@ -1,5 +1,7 @@
 import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
+import { verifyPassword } from "./crypto";
+import { getAdminCredentials } from "./router-config";
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
   providers: [
@@ -10,17 +12,26 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         password: { label: "Password", type: "password" },
       },
       async authorize(credentials) {
-        const adminUser = process.env.ADMIN_USERNAME || "admin";
-        const adminPass = process.env.ADMIN_PASSWORD || "admin";
+        const inputUser =
+          typeof credentials?.username === "string" ? credentials.username : "";
+        const inputPass =
+          typeof credentials?.password === "string" ? credentials.password : "";
 
-        if (
-          credentials?.username === adminUser &&
-          credentials?.password === adminPass
-        ) {
+        if (!inputUser || !inputPass) return null;
+
+        const admin = await getAdminCredentials();
+        if (inputUser !== admin.username) return null;
+
+        const isHashed = admin.password.includes(":");
+        const isValid = isHashed
+          ? verifyPassword(inputPass, admin.password)
+          : inputPass === admin.password;
+
+        if (isValid) {
           return {
             id: "1",
-            name: adminUser,
-            email: `${adminUser}@mikhmon.local`,
+            name: admin.username,
+            email: `${admin.username}@mikhmon.local`,
           };
         }
         return null;

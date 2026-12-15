@@ -16,6 +16,8 @@ export const routerSchema = z.object({
   dnsName: z.string().max(255).optional(),
   currency: z.string().max(10).default("Rp"),
   autoReload: z.coerce.number().int().min(0).max(3600).default(10),
+  liveReport: z.boolean().default(true),
+  timezone: z.string().max(64).default("Asia/Jakarta"),
 });
 
 export const routerUpdateSchema = routerSchema.partial();
@@ -43,21 +45,40 @@ export const hotspotUserSchema = z.object({
 export const hotspotUserUpdateSchema = z.object({
   id: z.string().min(1, "User ID is required"),
   action: z.enum(["enable", "disable", "reset"]).optional(),
+  server: z.string().max(100).optional(),
   name: z.string().max(100).optional(),
   password: z.string().max(255).optional(),
   profile: z.string().max(100).optional(),
+  "mac-address": z.string().max(20).optional(),
+  "limit-uptime": z.string().max(50).optional(),
+  "limit-bytes-total": z.string().max(50).optional(),
   comment: z.string().max(255).optional(),
 });
 
 // Hotspot profile schema
-export const hotspotProfileSchema = z.object({
-  name: z.string().min(1, "Name is required").max(100),
-  "shared-users": z.string().max(10).optional(),
-  "rate-limit": z.string().max(100).optional(),
-  "session-timeout": z.string().max(50).optional(),
-  "idle-timeout": z.string().max(50).optional(),
-  "keepalive-timeout": z.string().max(50).optional(),
-});
+export const hotspotProfileSchema = z
+  .object({
+    name: z.string().min(1, "Name is required").max(100),
+    "address-pool": z.string().max(100).optional(),
+    "shared-users": z.string().max(10).optional(),
+    "rate-limit": z.string().max(100).optional(),
+    "session-timeout": z.string().max(50).optional(),
+    "idle-timeout": z.string().max(50).optional(),
+    "keepalive-timeout": z.string().max(50).optional(),
+    "parent-queue": z.string().max(100).optional(),
+    expmode: z.enum(["0", "rem", "ntf", "remc", "ntfc"]).optional(),
+    validity: z.string().max(50).optional(),
+    price: z.string().max(50).optional(),
+    sellingPrice: z.string().max(50).optional(),
+    lockUser: z.enum(["Enable", "Disable"]).optional(),
+  })
+  .refine(
+    (data) => !data.expmode || data.expmode === "0" || !!data.validity?.trim(),
+    {
+      message: "Validity is required when Expired Mode is enabled",
+      path: ["validity"],
+    },
+  );
 
 // Generate users schema
 export const generateUsersSchema = z.object({

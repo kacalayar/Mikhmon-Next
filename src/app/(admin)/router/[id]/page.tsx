@@ -53,7 +53,7 @@ export default function EditRouterPage({
         const res = await fetch(`/api/routers/${id}`);
         const result = await res.json();
         if (result.success) {
-          setFormData(result.data);
+          setFormData({ ...result.data, password: "" });
         } else {
           toast.error("Router tidak ditemukan");
           router.push("/sessions");
@@ -82,10 +82,14 @@ export default function EditRouterPage({
 
     setSaving(true);
     try {
+      const payload = { ...formData, host, port } as Partial<RouterData>;
+      if (!payload.password) {
+        delete payload.password;
+      }
       const res = await fetch(`/api/routers/${id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...formData, host, port }),
+        body: JSON.stringify(payload),
       });
       const result = await res.json();
 
@@ -235,16 +239,16 @@ export default function EditRouterPage({
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="password">Password *</Label>
+                <Label htmlFor="password">Password</Label>
                 <div className="flex gap-2">
                   <Input
                     id="password"
                     type={showPassword ? "text" : "password"}
                     value={formData.password}
+                    placeholder="Kosongkan jika tidak diubah"
                     onChange={(e) =>
                       setFormData({ ...formData, password: e.target.value })
                     }
-                    required
                   />
                   <Button
                     type="button"

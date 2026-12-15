@@ -14,23 +14,46 @@ interface LogoFile {
   url: string;
 }
 
+const LOGO_STORAGE_KEY = "mikhmon_logos";
+
 export default function LogoSettingsPage() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [logos, setLogos] = useState<LogoFile[]>([]);
-  const [sessionName, setSessionName] = useState("");
+  const [logos, setLogos] = useState<LogoFile[]>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      const raw = localStorage.getItem(LOGO_STORAGE_KEY);
+      return raw ? (JSON.parse(raw) as LogoFile[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [sessionName, setSessionName] = useState("default");
 
   useEffect(() => {
-    // Get session name from cookie or use default
-    const cookieMatch = document.cookie.match(/mikhmon_session=([^;]+)/);
-    if (cookieMatch) {
-      try {
-        const session = JSON.parse(decodeURIComponent(cookieMatch[1]));
-        setSessionName(session.name || "default");
-      } catch {
-        setSessionName("default");
-      }
-    }
+    fetch("/api/dashboard")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.data?.identity) {
+          setSessionName(
+            String(data.data.identity).replace(/[^a-zA-Z0-9_-]/g, "_"),
+          );
+        }
+      })
+      .catch(() => {});
+
+    fetch("/api/settings/assets")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.success && Array.isArray(data.data?.logos)) {
+          setLogos(data.data.logos);
+          localStorage.setItem(
+            LOGO_STORAGE_KEY,
+            JSON.stringify(data.data.logos),
+          );
+        }
+      })
+      .catch(() => {});
   }, []);
 
   function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
@@ -67,15 +90,31 @@ export default function LogoSettingsPage() {
 
     setUploading(true);
     try {
-      const formData = new FormData();
-      formData.append("logo", selectedFile);
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error("Failed to read file"));
+        reader.readAsDataURL(selectedFile);
+      });
 
-      // This would upload to server - for now just simulate
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      const nextLogos = [
+        ...logos.filter((l) => l.name !== selectedFile.name),
+        { name: selectedFile.name, url: dataUrl },
+      ];
+      localStorage.setItem(LOGO_STORAGE_KEY, JSON.stringify(nextLogos));
+      setLogos(nextLogos);
+      await fetch("/api/settings/assets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "logo",
+          name: selectedFile.name,
+          url: dataUrl,
+        }),
+      }).catch(() => {});
 
       toast.success(`Logo ${selectedFile.name} uploaded successfully`);
       setSelectedFile(null);
-      loadLogos();
     } catch (error) {
       console.error("Upload failed:", error);
       toast.error("Failed to upload logo");
@@ -84,21 +123,21 @@ export default function LogoSettingsPage() {
     }
   }
 
-  function loadLogos() {
-    // This would load from server
-    // For now just show placeholder
-    setLogos([]);
-  }
-
   function handlePreview(logo: LogoFile) {
     window.open(logo.url, "_blank", "width=300,height=300");
   }
 
-  function handleDelete(logoName: string) {
+  async function handleDelete(logoName: string) {
     if (!confirm(`Sure to delete ${logoName}?`)) return;
 
+    const nextLogos = logos.filter((l) => l.name !== logoName);
+    localStorage.setItem(LOGO_STORAGE_KEY, JSON.stringify(nextLogos));
+    setLogos(nextLogos);
+    await fetch(
+      `/api/settings/assets?logo=${encodeURIComponent(logoName)}`,
+      { method: "DELETE" },
+    ).catch(() => {});
     toast.success(`Logo ${logoName} deleted`);
-    loadLogos();
   }
 
   return (

@@ -4,53 +4,60 @@ const ALGORITHM = "aes-256-gcm";
 const IV_LENGTH = 16;
 const TAG_LENGTH = 16;
 const SALT_LENGTH = 32;
+const V2_PREFIX = "v2:";
 
-function getEncryptionKey(): Buffer {
+function getSecret(): string {
   const secret = process.env.AUTH_SECRET;
   if (!secret) {
     throw new Error(
       "AUTH_SECRET environment variable is required for encryption",
     );
   }
-  // Derive a 32-byte key from AUTH_SECRET using SHA-256
-  return crypto.createHash("sha256").update(secret).digest();
+  return secret;
+}
+
+function getLegacyEncryptionKey(): Buffer {
+  // Derive a 32-byte key from AUTH_SECRET using SHA-256 (legacy format)
+  return crypto.createHash("sha256").update(getSecret()).digest();
+}
+
+function deriveKey(salt: Buffer): Buffer {
+  return Buffer.from(
+    crypto.hkdfSync("sha256", getSecret(), salt, "mikhmon-aes-gcm", 32),
+  );
 }
 
 /**
- * Encrypt a string using AES-256-GCM
- * Returns base64 encoded string: salt:iv:tag:ciphertext
+ * Encrypt a string using AES-256-GCM with a per-message HKDF-derived key
  */
 export function encrypt(plaintext: string): string {
-  const key = getEncryptionKey();
   const iv = crypto.randomBytes(IV_LENGTH);
   const salt = crypto.randomBytes(SALT_LENGTH);
+  const key = deriveKey(salt);
 
   const cipher = crypto.createCipheriv(ALGORITHM, key, iv);
 
-  let encrypted = cipher.update(plaintext, "utf8", "base64");
-  encrypted += cipher.final("base64");
-
+  const encrypted = Buffer.concat([
+    cipher.update(plaintext, "utf8"),
+    cipher.final(),
+  ]);
   const tag = cipher.getAuthTag();
 
-  // Combine salt, iv, tag, and encrypted data
-  const combined = Buffer.concat([
-    salt,
-    iv,
-    tag,
-    Buffer.from(encrypted, "base64"),
-  ]);
-
-  return combined.toString("base64");
+  const combined = Buffer.concat([salt, iv, tag, encrypted]);
+  return V2_PREFIX + combined.toString("base64");
 }
 
 /**
- * Decrypt a string encrypted with encrypt()
+ * Decrypt a string encrypted with encrypt() (supports both v2 HKDF and legacy SHA-256 formats)
  */
 export function decrypt(encryptedData: string): string {
-  const key = getEncryptionKey();
-  const combined = Buffer.from(encryptedData, "base64");
+  const isV2 = encryptedData.startsWith(V2_PREFIX);
+  const payload = isV2
+    ? encryptedData.slice(V2_PREFIX.length)
+    : encryptedData;
+  const combined = Buffer.from(payload, "base64");
 
-  // Extract components (salt is stored but not used in decryption, only for structure)
+  const salt = combined.subarray(0, SALT_LENGTH);
   const iv = combined.subarray(SALT_LENGTH, SALT_LENGTH + IV_LENGTH);
   const tag = combined.subarray(
     SALT_LENGTH + IV_LENGTH,
@@ -58,11 +65,14 @@ export function decrypt(encryptedData: string): string {
   );
   const ciphertext = combined.subarray(SALT_LENGTH + IV_LENGTH + TAG_LENGTH);
 
+  const key = isV2 ? deriveKey(salt) : getLegacyEncryptionKey();
   const decipher = crypto.createDecipheriv(ALGORITHM, key, iv);
   decipher.setAuthTag(tag);
 
-  let decrypted = decipher.update(ciphertext);
-  decrypted = Buffer.concat([decrypted, decipher.final()]);
+  const decrypted = Buffer.concat([
+    decipher.update(ciphertext),
+    decipher.final(),
+  ]);
 
   return decrypted.toString("utf8");
 }
@@ -85,7 +95,10 @@ export function verifyPassword(password: string, storedHash: string): boolean {
 
   const salt = Buffer.from(saltHex, "hex");
   const hash = crypto.pbkdf2Sync(password, salt, 100000, 64, "sha512");
-  return hash.toString("hex") === hashHex;
+  return crypto.timingSafeEqual(
+    Buffer.from(hash.toString("hex"), "hex"),
+    Buffer.from(hashHex, "hex"),
+  );
 }
 
 /**
@@ -107,11 +120,4 @@ export function decryptSessionData<T = unknown>(
   } catch {
     return null;
   }
-}
-
-/**
- * Generate a secure random token
- */
-export function generateSecureToken(length: number = 32): string {
-  return crypto.randomBytes(length).toString("hex");
 }

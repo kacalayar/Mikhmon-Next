@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, Users, X } from "lucide-react";
+import { Loader2, Users, X, Printer, QrCode, Bluetooth } from "lucide-react";
 import { FormSkeleton } from "@/components/ui/page-skeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,6 +16,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
+import {
+  printVouchers,
+  printVouchersBluetooth,
+  type VoucherData,
+} from "@/components/print";
+import { parseProfileOnLogin } from "@/lib/mikhmon-scripts";
 import type { HotspotUserProfile } from "@/types/routeros";
 
 interface HotspotServer {
@@ -29,6 +35,12 @@ export default function GenerateUsersPage() {
   const [servers, setServers] = useState<HotspotServer[]>([]);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
+  const [generatedVouchers, setGeneratedVouchers] = useState<VoucherData[]>([]);
+  const [routerMeta, setRouterMeta] = useState({
+    routerName: "",
+    dnsName: "",
+    currency: "Rp",
+  });
 
   const [formData, setFormData] = useState({
     qty: 1,
@@ -47,19 +59,28 @@ export default function GenerateUsersPage() {
   useEffect(() => {
     async function loadData() {
       try {
-        const [profilesRes, serversRes] = await Promise.all([
+        const [profilesRes, serversRes, dashRes] = await Promise.all([
           fetch("/api/hotspot/profiles"),
           fetch("/api/hotspot/servers"),
+          fetch("/api/dashboard"),
         ]);
-        const [profilesData, serversData] = await Promise.all([
+        const [profilesData, serversData, dashData] = await Promise.all([
           profilesRes.json(),
           serversRes.json(),
+          dashRes.json(),
         ]);
         if (profilesData.success) {
           setProfiles(profilesData.data);
         }
         if (serversData.success) {
           setServers(serversData.data);
+        }
+        if (dashData.success && dashData.data) {
+          setRouterMeta({
+            routerName: dashData.data.hotspotName || dashData.data.identity || "",
+            dnsName: dashData.data.dnsName || "",
+            currency: dashData.data.currency || "Rp",
+          });
         }
       } catch (error) {
         console.error("Failed to load data:", error);
@@ -102,9 +123,12 @@ export default function GenerateUsersPage() {
         chars = lower + nums;
     }
 
+    const randomBytes = new Uint32Array(length);
+    crypto.getRandomValues(randomBytes);
+
     let result = "";
     for (let i = 0; i < length; i++) {
-      result += chars.charAt(Math.floor(Math.random() * chars.length));
+      result += chars.charAt(randomBytes[i] % chars.length);
     }
     return result;
   }
@@ -123,8 +147,6 @@ export default function GenerateUsersPage() {
     }
 
     setGenerating(true);
-    let successCount = 0;
-    let failCount = 0;
 
     const dateStr = new Date()
       .toLocaleDateString("en-US", {
@@ -133,10 +155,13 @@ export default function GenerateUsersPage() {
         year: "2-digit",
       })
       .replace(/\//g, ".");
-    const genCode = Math.floor(Math.random() * 900 + 100);
+    const codeRand = new Uint32Array(1);
+    crypto.getRandomValues(codeRand);
+    const genCode = (codeRand[0] % 900) + 100;
     const commentBase = `gen-${genCode}-${dateStr}${formData.comment ? `-${formData.comment}` : ""}`;
 
     try {
+      const users: Record<string, string>[] = [];
       for (let i = 0; i < formData.qty; i++) {
         const chars = generateChars(formData.userLength, formData.charMode);
         const username = formData.prefix + chars;
@@ -167,29 +192,42 @@ export default function GenerateUsersPage() {
           userData["limit-bytes-total"] = bytes.toString();
         }
 
-        const res = await fetch("/api/hotspot/users", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(userData),
-        });
-        const data = await res.json();
-
-        if (data.success) {
-          successCount++;
-        } else {
-          failCount++;
-        }
+        users.push(userData);
       }
 
-      if (successCount > 0) {
-        toast.success(`${successCount} user berhasil dibuat`);
-      }
+      const res = await fetch("/api/hotspot/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ users }),
+      });
+      const data = await res.json();
+
+      const successCount = data.data?.successCount || 0;
+      const failCount = data.data?.failCount || 0;
+
       if (failCount > 0) {
         toast.error(`${failCount} user gagal dibuat`);
+      } else if (!data.success && successCount === 0) {
+        toast.error(data.error || "Gagal generate users");
       }
-
       if (successCount > 0) {
-        router.push("/hotspot/users");
+        toast.success(`${successCount} user berhasil dibuat`);
+        const prof = profiles.find((p) => p.name === formData.profile);
+        const meta = parseProfileOnLogin(prof?.["on-login"]);
+        const rawPrice = meta.sellingPrice || meta.price;
+        const formattedPrice = rawPrice
+          ? `${routerMeta.currency} ${Number(rawPrice).toLocaleString()}`
+          : undefined;
+        setGeneratedVouchers(
+          users.map((u) => ({
+            username: u.name,
+            password: u.password,
+            profile: u.profile,
+            validity: meta.validity || undefined,
+            timeLimit: u["limit-uptime"],
+            price: formattedPrice,
+          })),
+        );
       }
     } catch {
       toast.error("Gagal generate users");
@@ -427,7 +465,7 @@ export default function GenerateUsersPage() {
           </CardContent>
         </Card>
 
-        <div className="mt-6">
+        <div className="mt-6 flex flex-wrap gap-2">
           <Button
             type="submit"
             disabled={generating}
@@ -440,6 +478,51 @@ export default function GenerateUsersPage() {
             )}
             Generate
           </Button>
+          {generatedVouchers.length > 0 && (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() =>
+                  printVouchers(generatedVouchers, {
+                    routerName: routerMeta.routerName,
+                    dnsName: routerMeta.dnsName,
+                    showQr: false,
+                  })
+                }
+              >
+                <Printer className="mr-2 h-4 w-4" />
+                Print ({generatedVouchers.length})
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() =>
+                  printVouchers(generatedVouchers, {
+                    routerName: routerMeta.routerName,
+                    dnsName: routerMeta.dnsName,
+                    showQr: true,
+                  })
+                }
+              >
+                <QrCode className="mr-2 h-4 w-4" />
+                Print QR
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() =>
+                  printVouchersBluetooth(generatedVouchers, {
+                    routerName: routerMeta.routerName,
+                    dnsName: routerMeta.dnsName,
+                  })
+                }
+              >
+                <Bluetooth className="mr-2 h-4 w-4" />
+                BT Print
+              </Button>
+            </>
+          )}
         </div>
       </form>
     </div>

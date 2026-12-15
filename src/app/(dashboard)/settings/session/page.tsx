@@ -8,6 +8,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { toast } from "sonner";
 
 interface RouterData {
@@ -21,6 +28,8 @@ interface RouterData {
   dnsName: string;
   currency: string;
   autoReload: number;
+  liveReport?: boolean;
+  timezone?: string;
 }
 
 export default function SessionSettingsPage() {
@@ -48,7 +57,7 @@ export default function SessionSettingsPage() {
           const routerRes = await fetch(`/api/routers/${data.routerId}`);
           const routerData = await routerRes.json();
           if (routerData.success) {
-            setFormData(routerData.data);
+            setFormData({ ...routerData.data, password: "" });
           }
         }
       } catch {
@@ -66,10 +75,14 @@ export default function SessionSettingsPage() {
 
     setSaving(true);
     try {
+      const payload = { ...formData } as Partial<RouterData>;
+      if (!payload.password) {
+        delete payload.password;
+      }
       const res = await fetch(`/api/routers/${routerId}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(formData),
+        body: JSON.stringify(payload),
       });
       const result = await res.json();
 
@@ -179,10 +192,10 @@ export default function SessionSettingsPage() {
                     id="password"
                     type={showPassword ? "text" : "password"}
                     value={formData.password}
+                    placeholder="Kosongkan jika tidak diubah"
                     onChange={(e) =>
                       setFormData({ ...formData, password: e.target.value })
                     }
-                    required
                   />
                   <Button
                     type="button"
@@ -242,7 +255,7 @@ export default function SessionSettingsPage() {
                   <Input
                     id="autoReload"
                     type="number"
-                    min={10}
+                    min={5}
                     value={formData.autoReload}
                     onChange={(e) =>
                       setFormData({
@@ -250,6 +263,34 @@ export default function SessionSettingsPage() {
                         autoReload: parseInt(e.target.value) || 10,
                       })
                     }
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>Live Report</Label>
+                  <Select
+                    value={formData.liveReport === false ? "disable" : "enable"}
+                    onValueChange={(v) =>
+                      setFormData({ ...formData, liveReport: v === "enable" })
+                    }
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="enable">Enable</SelectItem>
+                      <SelectItem value="disable">Disable</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="timezone">Timezone</Label>
+                  <Input
+                    id="timezone"
+                    value={formData.timezone || "Asia/Jakarta"}
+                    onChange={(e) =>
+                      setFormData({ ...formData, timezone: e.target.value })
+                    }
+                    placeholder="Asia/Jakarta"
                   />
                 </div>
               </div>

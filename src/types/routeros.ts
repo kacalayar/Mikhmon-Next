@@ -29,6 +29,7 @@ export interface SystemIdentity {
 
 export interface HotspotUser {
   ".id": string;
+  server?: string;
   name: string;
   password?: string;
   profile: string;
@@ -56,6 +57,7 @@ export interface HotspotUserProfile {
   "transparent-proxy"?: string;
   "address-pool"?: string;
   "parent-queue"?: string;
+  "on-login"?: string;
 }
 
 export interface HotspotActive {

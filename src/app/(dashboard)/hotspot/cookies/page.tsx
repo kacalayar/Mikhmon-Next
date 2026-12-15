@@ -20,25 +20,32 @@ interface HotspotCookie {
 export default function HotspotCookiesPage() {
   const [cookies, setCookies] = useState<HotspotCookie[]>([]);
   const [loading, setLoading] = useState(true);
+  const [reloadKey, setReloadKey] = useState(0);
 
-  async function refreshCookies() {
+  const refreshCookies = useCallback(() => {
     setLoading(true);
-    try {
-      const res = await fetch("/api/hotspot/cookies");
-      const data = await res.json();
-      if (data.success) {
-        setCookies(data.data);
-      }
-    } catch (error) {
-      console.error("Failed to refresh cookies:", error);
-    } finally {
-      setLoading(false);
-    }
-  }
+    setReloadKey((k) => k + 1);
+  }, []);
 
   useEffect(() => {
-    refreshCookies();
-  }, []);
+    let active = true;
+    (async () => {
+      try {
+        const res = await fetch("/api/hotspot/cookies");
+        const data = await res.json();
+        if (active && data.success) {
+          setCookies(data.data);
+        }
+      } catch (error) {
+        console.error("Failed to refresh cookies:", error);
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [reloadKey]);
 
   const handleDeleteCookie = useCallback(async (id: string, user: string) => {
     if (!confirm(`Are you sure to remove cookie for user (${user})?`)) return;
@@ -59,7 +66,7 @@ export default function HotspotCookiesPage() {
       console.error("Failed to remove cookie:", error);
       toast.error("Failed to remove cookie");
     }
-  }, []);
+  }, [refreshCookies]);
 
   const columns: ColumnDef<HotspotCookie>[] = useMemo(
     () => [

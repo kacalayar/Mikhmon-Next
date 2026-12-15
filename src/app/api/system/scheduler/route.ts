@@ -1,87 +1,114 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAuthenticatedClient } from "@/lib/session";
-import { withRateLimit } from "@/lib/rate-limit";
+import { z } from "zod";
+import { withRouterClient } from "@/lib/session";
 import { validateInput, idParamSchema } from "@/lib/validations";
 
-const checkReadonlyRateLimit = withRateLimit("readonly");
-const checkApiRateLimit = withRateLimit("api");
+const schedulerCreateSchema = z.object({
+  name: z.string().min(1, "Name is required").max(100),
+  "start-date": z.string().max(30).optional(),
+  "start-time": z.string().max(30).optional(),
+  interval: z.string().min(1, "Interval is required").max(30),
+  "on-event": z.string().min(1, "On-event script is required").max(4000),
+  comment: z.string().max(255).optional(),
+});
+
+const schedulerActionSchema = z.object({
+  id: z.string().min(1, "Scheduler ID is required"),
+  action: z.enum(["enable", "disable"]),
+});
 
 export async function GET(request: NextRequest) {
-  const rateLimit = checkReadonlyRateLimit(request);
-  if (!rateLimit.allowed) {
-    return NextResponse.json(
-      { success: false, error: "Too many requests" },
-      { status: 429, headers: rateLimit.headers },
-    );
-  }
+  return withRouterClient(
+    request,
+    "readonly",
+    "Failed to get schedulers",
+    async ({ client, headers }) => {
+      const schedulers = await client.write("/system/scheduler/print");
+      return NextResponse.json(
+        { success: true, data: schedulers },
+        { headers },
+      );
+    },
+  );
+}
 
-  const { client, error } = await getAuthenticatedClient();
-  if (!client) {
-    return NextResponse.json(
-      { success: false, error: error || "Unauthorized" },
-      { status: 401, headers: rateLimit.headers },
-    );
-  }
+export async function POST(request: NextRequest) {
+  return withRouterClient(
+    request,
+    "api",
+    "Failed to create scheduler",
+    async ({ client, headers }) => {
+      const body = await request.json();
+      const validation = validateInput(schedulerCreateSchema, body);
+      if (!validation.success) {
+        return NextResponse.json(
+          { success: false, error: validation.error },
+          { status: 400, headers },
+        );
+      }
 
-  try {
-    const schedulers = await client.write("/system/scheduler/print");
-    await client.disconnect();
+      const params = Object.entries(validation.data)
+        .filter(([, v]) => v !== undefined && v !== "")
+        .map(([k, v]) => `=${k}=${v}`);
 
-    return NextResponse.json(
-      { success: true, data: schedulers },
-      { headers: rateLimit.headers },
-    );
-  } catch (error) {
-    console.error("Scheduler API error:", error);
-    return NextResponse.json(
-      { success: false, error: "Internal server error" },
-      { status: 500, headers: rateLimit.headers },
-    );
-  }
+      await client.write("/system/scheduler/add", params);
+      return NextResponse.json(
+        { success: true, message: "Scheduler created" },
+        { headers },
+      );
+    },
+  );
+}
+
+export async function PUT(request: NextRequest) {
+  return withRouterClient(
+    request,
+    "api",
+    "Failed to update scheduler",
+    async ({ client, headers }) => {
+      const body = await request.json();
+      const validation = validateInput(schedulerActionSchema, body);
+      if (!validation.success) {
+        return NextResponse.json(
+          { success: false, error: validation.error },
+          { status: 400, headers },
+        );
+      }
+
+      const { id, action } = validation.data;
+      await client.write(`/system/scheduler/${action}`, [`=.id=${id}`]);
+      return NextResponse.json(
+        { success: true, message: `Scheduler ${action}d` },
+        { headers },
+      );
+    },
+  );
 }
 
 export async function DELETE(request: NextRequest) {
-  const rateLimit = checkApiRateLimit(request);
-  if (!rateLimit.allowed) {
-    return NextResponse.json(
-      { success: false, error: "Too many requests" },
-      { status: 429, headers: rateLimit.headers },
-    );
-  }
+  return withRouterClient(
+    request,
+    "api",
+    "Failed to delete scheduler",
+    async ({ client, headers }) => {
+      const { searchParams } = new URL(request.url);
+      const id = searchParams.get("id");
 
-  const { client, error } = await getAuthenticatedClient();
-  if (!client) {
-    return NextResponse.json(
-      { success: false, error: error || "Unauthorized" },
-      { status: 401, headers: rateLimit.headers },
-    );
-  }
+      const validation = validateInput(idParamSchema, id);
+      if (!validation.success) {
+        return NextResponse.json(
+          { success: false, error: validation.error },
+          { status: 400, headers },
+        );
+      }
 
-  try {
-    const { searchParams } = new URL(request.url);
-    const id = searchParams.get("id");
-
-    const validation = validateInput(idParamSchema, id);
-    if (!validation.success) {
-      await client.disconnect();
+      await client.write("/system/scheduler/remove", [
+        `=.id=${validation.data}`,
+      ]);
       return NextResponse.json(
-        { success: false, error: validation.error },
-        { status: 400, headers: rateLimit.headers },
+        { success: true, message: "Scheduler deleted" },
+        { headers },
       );
-    }
-
-    await client.write("/system/scheduler/remove", [`=.id=${validation.data}`]);
-    await client.disconnect();
-
-    return NextResponse.json(
-      { success: true, message: "Scheduler deleted" },
-      { headers: rateLimit.headers },
-    );
-  } catch (error) {
-    console.error("Delete scheduler error:", error);
-    return NextResponse.json(
-      { success: false, error: "Failed to delete scheduler" },
-      { status: 500, headers: rateLimit.headers },
-    );
-  }
+    },
+  );
 }
