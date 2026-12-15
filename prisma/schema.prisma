@@ -30,3 +30,15 @@ datasource db {
  
    @@map("admin_config")
  }
+
+ model SetupTemplate {
+   id          String   @id @default(cuid())
+   name        String
+   description String   @default("")
+   category    String   @default("custom")
+   config      Json
+   createdAt   DateTime @default(now())
+   updatedAt   DateTime @updatedAt
+
+   @@map("setup_templates")
+ }

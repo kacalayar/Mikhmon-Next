@@ -34,6 +34,8 @@ export async function GET(request: Request) {
       users,
       activeUsers,
       interfaces,
+      hotspotServers,
+      pppoeServers,
     ] = await Promise.all([
       client.getSystemIdentity(),
       client.getSystemResource(),
@@ -44,6 +46,8 @@ export async function GET(request: Request) {
       client
         .write<{ name: string }>("/interface/print")
         .then((r) => r.map((i) => i.name)),
+      client.write("/ip/hotspot/print").catch(() => []),
+      client.write("/interface/pppoe-server/server/print").catch(() => []),
     ]);
 
     await client.disconnect();
@@ -67,6 +71,9 @@ export async function GET(request: Request) {
           totalUsers: users.length,
           interfaces: interfaces || [],
           currency: session?.currency || "Rp",
+          hotspotServerCount: hotspotServers.length,
+          pppoeServerCount: pppoeServers.length,
+          isConfigured: hotspotServers.length > 0 || pppoeServers.length > 0,
         },
       },
       { headers: rateLimit.headers },

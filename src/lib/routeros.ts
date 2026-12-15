@@ -336,4 +336,5 @@ export function createRouterOSClient(config?: RouterOSConfig): RouterOSClient {
   return new RouterOSClient(config);
 }
 
+export { RouterOSClient };
 export type { RouterOSConfig };

@@ -13,8 +13,12 @@ import {
   Activity,
   DollarSign,
   FileText,
+  Wand2,
+  AlertTriangle,
+  X,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   AreaChart,
@@ -42,6 +46,9 @@ interface DashboardStats {
   totalUsers: number;
   interfaces: string[];
   currency: string;
+  hotspotServerCount?: number;
+  pppoeServerCount?: number;
+  isConfigured?: boolean;
 }
 
 interface TrafficData {
@@ -82,6 +89,7 @@ export default function DashboardPage() {
   const [logsLoaded, setLogsLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedInterface, setSelectedInterface] = useState<string>("");
+  const [bannerDismissed, setBannerDismissed] = useState(false);
 
   const fetchDashboard = useCallback(async () => {
     try {
@@ -267,6 +275,41 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-4">
+      {stats.isConfigured === false && !bannerDismissed && (
+        <div className="flex flex-col gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
+            <div className="text-sm">
+              <p className="font-semibold text-amber-900 dark:text-amber-200">
+                MikroTik belum memiliki konfigurasi Hotspot atau PPPoE Server
+              </p>
+              <p className="text-xs text-amber-800/90 dark:text-amber-300/90">
+                Gunakan template Easy Setup untuk mengonfigurasi WAN, Bridge,
+                P2P (/30), Hotspot Voucher, atau PPPoE Server secara otomatis.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 pl-8 sm:pl-0">
+            <Button asChild size="sm">
+              <Link href="/easy-setup">
+                <Wand2 className="mr-1.5 h-4 w-4" />
+                Buka Easy Setup
+              </Link>
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8"
+              onClick={() => setBannerDismissed(true)}
+              title="Tutup notifikasi"
+            >
+              <X className="h-4 w-4" />
+            </Button>
+          </div>
+        </div>
+      )}
+
       <div className="grid gap-4 md:grid-cols-3">
         <div className="rounded-lg border bg-card p-4">
           <div className="flex items-start gap-3">

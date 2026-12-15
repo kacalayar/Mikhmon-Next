@@ -31,6 +31,7 @@
    Info,
    List,
    PlusSquare,
+   Wand2,
  } from "lucide-react";
  
  import {
@@ -67,6 +68,7 @@
  
  const menuItems: MenuItem[] = [
    { title: "Dashboard", href: "/", icon: LayoutDashboard },
+   { title: "Easy Setup", href: "/easy-setup", icon: Wand2 },
    {
      title: "Hotspot",
      icon: Wifi,

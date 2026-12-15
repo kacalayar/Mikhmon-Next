@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 const protectedRoutes = [
   "/",
+  "/easy-setup",
   "/sessions",
   "/settings",
   "/hotspot",
@@ -27,6 +28,7 @@ const protectedApiRoutes = [
   "/api/logs",
   "/api/system",
   "/api/quick-print",
+  "/api/setup",
   "/api/test-connection",
 ];
 

@@ -1,4 +1,9 @@
 import { z } from "zod";
+import {
+  isValidIpv4,
+  parseCidr,
+  POOL_RANGE_REGEX,
+} from "@/lib/network-utils";
 
 // Router validation schemas
 export const routerSchema = z.object({
@@ -148,6 +153,301 @@ export const reportFilterSchema = z.object({
   idbl: z.string().optional(),
 });
 
+// Easy Setup validation schemas
+const safeRouterOSNameRegex = /^[a-zA-Z0-9._-]+$/;
+
+const safeNameField = (label: string) =>
+  z
+    .string()
+    .trim()
+    .min(1, `${label} wajib diisi`)
+    .max(64, `${label} maksimal 64 karakter`)
+    .regex(
+      safeRouterOSNameRegex,
+      `${label} hanya boleh berisi huruf, angka, titik, garis bawah, atau tanda hubung`,
+    );
+
+export const setupConfigSchema = z
+  .object({
+    system: z.object({
+      enabled: z.boolean(),
+      identity: z.string().trim().max(64),
+      dnsServers: z.string().trim().max(120),
+      allowRemoteRequests: z.boolean(),
+      timezone: z.string().trim().max(64),
+      enableNtp: z.boolean(),
+      ntpServers: z.string().trim().max(120),
+    }),
+    wan: z.object({
+      enabled: z.boolean(),
+      mode: z.enum(["dhcp", "pppoe-client", "static-p2p"]),
+      interface: z.string().trim().max(64),
+      pppoeName: z.string().trim().max(64),
+      pppoeUsername: z.string().trim().max(100),
+      pppoePassword: z.string().max(100),
+      pppoeServiceName: z.string().trim().max(64).optional(),
+      address: z.string().trim().max(32).optional(),
+      gateway: z.string().trim().max(32).optional(),
+      usePeerDns: z.boolean(),
+      addDefaultRoute: z.boolean(),
+      enableNatMasquerade: z.boolean(),
+    }),
+    p2p: z.object({
+      enabled: z.boolean(),
+      links: z
+        .array(
+          z.object({
+            name: safeNameField("Nama P2P"),
+            interface: z.string().trim().min(1, "Interface P2P wajib diisi").max(64),
+            address: z.string().trim().max(32),
+            comment: z.string().trim().max(100).optional(),
+            remoteNetwork: z.string().trim().max(32).optional(),
+            gateway: z.string().trim().max(32).optional(),
+          }),
+        )
+        .max(20),
+    }),
+    bridge: z.object({
+      enabled: z.boolean(),
+      bridges: z
+        .array(
+          z.object({
+            name: safeNameField("Nama Bridge"),
+            ports: z.array(z.string().trim().min(1).max(64)).max(32),
+            comment: z.string().trim().max(100).optional(),
+          }),
+        )
+        .max(10),
+    }),
+    hotspot: z.object({
+      enabled: z.boolean(),
+      interface: z.string().trim().max(64),
+      addressCidr: z.string().trim().max(32),
+      poolName: z.string().trim().max(64),
+      poolRange: z.string().trim().max(120),
+      setupDhcpServer: z.boolean(),
+      dhcpLeaseTime: z.string().trim().max(20),
+      serverName: z.string().trim().max(64),
+      profileName: z.string().trim().max(64),
+      dnsName: z.string().trim().max(100),
+      loginBy: z.string().trim().max(100),
+      htmlDirectory: z.string().trim().max(64),
+      defaultUserProfiles: z
+        .array(
+          z.object({
+            name: safeNameField("Nama Profil Hotspot"),
+            sharedUsers: z.string().trim().min(1).max(10),
+            rateLimit: z.string().trim().max(40).optional(),
+            sessionTimeout: z.string().trim().max(20).optional(),
+          }),
+        )
+        .max(20),
+    }),
+    pppoeServer: z.object({
+      enabled: z.boolean(),
+      interface: z.string().trim().max(64),
+      serviceName: z.string().trim().max(64),
+      localAddress: z.string().trim().max(32),
+      poolName: z.string().trim().max(64),
+      poolRange: z.string().trim().max(120),
+      dnsServers: z.string().trim().max(120),
+      oneSessionPerHost: z.boolean(),
+      defaultProfileName: z.string().trim().max(64),
+      profiles: z
+        .array(
+          z.object({
+            name: safeNameField("Nama Profil PPPoE"),
+            rateLimit: z.string().trim().max(40).optional(),
+            comment: z.string().trim().max(100).optional(),
+          }),
+        )
+        .max(20),
+    }),
+    options: z.object({
+      createBackupBeforeApply: z.boolean(),
+      skipExisting: z.boolean(),
+    }),
+  })
+  .superRefine((data, ctx) => {
+    if (data.wan.enabled) {
+      if (!data.wan.interface) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["wan", "interface"],
+          message: "Interface WAN wajib dipilih",
+        });
+      }
+      if (data.wan.mode === "pppoe-client") {
+        if (!data.wan.pppoeName || !safeRouterOSNameRegex.test(data.wan.pppoeName)) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["wan", "pppoeName"],
+            message: "Nama interface PPPoE Client tidak valid",
+          });
+        }
+        if (!data.wan.pppoeUsername) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["wan", "pppoeUsername"],
+            message: "Username PPPoE ISP wajib diisi",
+          });
+        }
+      }
+      if (data.wan.mode === "static-p2p") {
+        const parsedWan = data.wan.address ? parseCidr(data.wan.address) : null;
+        if (!parsedWan || parsedWan.isNetworkOrBroadcast) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["wan", "address"],
+            message: "Alamat IP WAN Static harus format CIDR valid (misal 172.16.0.2/30)",
+          });
+        }
+        if (
+          data.wan.addDefaultRoute &&
+          (!data.wan.gateway || !isValidIpv4(data.wan.gateway))
+        ) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["wan", "gateway"],
+            message: "Gateway WAN Static harus berupa IPv4 valid",
+          });
+        }
+      }
+    }
+
+    if (data.p2p.enabled) {
+      data.p2p.links.forEach((link, idx) => {
+        const parsedLink = parseCidr(link.address);
+        if (!parsedLink || parsedLink.isNetworkOrBroadcast) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["p2p", "links", idx, "address"],
+            message: `Alamat P2P "${link.name}" harus format CIDR valid (misal 10.255.0.1/30)`,
+          });
+        }
+        if (link.remoteNetwork && !parseCidr(link.remoteNetwork)) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["p2p", "links", idx, "remoteNetwork"],
+            message: `Remote network "${link.name}" harus format CIDR valid`,
+          });
+        }
+        if (link.gateway && !isValidIpv4(link.gateway)) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["p2p", "links", idx, "gateway"],
+            message: `Gateway static route "${link.name}" harus berupa IPv4 valid`,
+          });
+        }
+      });
+    }
+
+    if (data.hotspot.enabled) {
+      if (!data.hotspot.interface) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["hotspot", "interface"],
+          message: "Interface Hotspot wajib dipilih",
+        });
+      }
+      const parsedHs = parseCidr(data.hotspot.addressCidr);
+      if (!parsedHs || parsedHs.isNetworkOrBroadcast) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["hotspot", "addressCidr"],
+          message: "IP Gateway Hotspot harus format CIDR valid (misal 10.10.10.1/24)",
+        });
+      }
+      if (!data.hotspot.poolName || !safeRouterOSNameRegex.test(data.hotspot.poolName)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["hotspot", "poolName"],
+          message: "Nama IP Pool Hotspot tidak valid",
+        });
+      }
+      if (!POOL_RANGE_REGEX.test(data.hotspot.poolRange)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["hotspot", "poolRange"],
+          message: "Range IP Pool Hotspot tidak valid (contoh: 10.10.10.2-10.10.10.254)",
+        });
+      }
+      if (!data.hotspot.serverName || !safeRouterOSNameRegex.test(data.hotspot.serverName)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["hotspot", "serverName"],
+          message: "Nama Hotspot Server tidak valid",
+        });
+      }
+      if (!data.hotspot.profileName || !safeRouterOSNameRegex.test(data.hotspot.profileName)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["hotspot", "profileName"],
+          message: "Nama Hotspot Profile tidak valid",
+        });
+      }
+    }
+
+    if (data.pppoeServer.enabled) {
+      if (!data.pppoeServer.interface) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["pppoeServer", "interface"],
+          message: "Interface PPPoE Server wajib dipilih",
+        });
+      }
+      if (!data.pppoeServer.serviceName || !safeRouterOSNameRegex.test(data.pppoeServer.serviceName)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["pppoeServer", "serviceName"],
+          message: "Service Name PPPoE Server tidak valid",
+        });
+      }
+      if (!isValidIpv4(data.pppoeServer.localAddress)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["pppoeServer", "localAddress"],
+          message: "Local Address PPPoE harus berupa IPv4 valid",
+        });
+      }
+      if (!data.pppoeServer.poolName || !safeRouterOSNameRegex.test(data.pppoeServer.poolName)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["pppoeServer", "poolName"],
+          message: "Nama IP Pool PPPoE tidak valid",
+        });
+      }
+      if (!POOL_RANGE_REGEX.test(data.pppoeServer.poolRange)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["pppoeServer", "poolRange"],
+          message: "Range IP Pool PPPoE tidak valid",
+        });
+      }
+      if (
+        !data.pppoeServer.defaultProfileName ||
+        !safeRouterOSNameRegex.test(data.pppoeServer.defaultProfileName)
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["pppoeServer", "defaultProfileName"],
+          message: "Nama Default PPPoE Profile tidak valid",
+        });
+      }
+    }
+  });
+
+export const customTemplateSchema = z.object({
+  name: z.string().trim().min(1, "Nama template wajib diisi").max(80),
+  description: z.string().trim().max(300).default(""),
+  category: z
+    .enum(["hotspot", "hybrid", "p2p", "bridge", "custom"])
+    .default("custom"),
+  config: setupConfigSchema,
+});
+
+export const customTemplateUpdateSchema = customTemplateSchema.partial();
+
 // Type exports
 export type RouterInput = z.infer<typeof routerSchema>;
 export type HotspotUserInput = z.infer<typeof hotspotUserSchema>;
@@ -158,3 +458,5 @@ export type IpBindingInput = z.infer<typeof ipBindingSchema>;
 export type SessionData = z.infer<typeof sessionDataSchema>;
 export type IpBindingActionInput = z.infer<typeof ipBindingActionSchema>;
 export type QuickPrintInput = z.infer<typeof quickPrintSchema>;
+export type SetupConfigInput = z.infer<typeof setupConfigSchema>;
+export type CustomTemplateInput = z.infer<typeof customTemplateSchema>;
