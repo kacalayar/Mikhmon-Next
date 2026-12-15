@@ -114,7 +114,7 @@ export default function TrafficPage() {
             </div>
           </CardHeader>
           <CardContent>
-            <Skeleton className="h-[500px] w-full" />
+            <Skeleton className="h-125 w-full" />
           </CardContent>
         </Card>
       </div>
@@ -153,7 +153,7 @@ export default function TrafficPage() {
           </div>
         </CardHeader>
         <CardContent>
-          <div className="h-[500px] w-full">
+          <div className="h-125 w-full">
             {trafficData.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%">
                 <RechartsAreaChart
