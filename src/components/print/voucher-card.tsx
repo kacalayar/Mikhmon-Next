@@ -44,7 +44,7 @@ export function VoucherCard({
       <div className="flex gap-2">
         {/* QR Code Section */}
         {showQr && (
-          <div className="flex-shrink-0">
+          <div className="shrink-0">
             <QRCode value={loginUrl} size={40} level="L" className="bg-white" />
           </div>
         )}
