@@ -1,6 +1,7 @@
 "use client";
 
 import QRCode from "react-qr-code";
+import { renderToStaticMarkup } from "react-dom/server";
 import { escapeHtml } from "@/lib/utils";
 
 export interface VoucherData {
@@ -229,7 +230,12 @@ export function printVouchers(
       const loginUrl =
         voucher.loginUrl ||
         `http://${dnsName || "hotspot.local"}/login?username=${encodeURIComponent(voucher.username)}&password=${encodeURIComponent(voucher.password || "")}`;
-      const qrImg = `<img src="https://api.qrserver.com/v1/create-qr-code/?size=80x80&data=${encodeURIComponent(loginUrl)}" class="qrcode" alt="QR" />`;
+      const qrSvg = showQr
+        ? renderToStaticMarkup(
+            <QRCode value={loginUrl} size={80} level="L" bgColor="#ffffff" fgColor="#000000" />,
+          )
+        : "";
+      const qrImg = showQr ? `<div class="qrcode">${qrSvg}</div>` : "";
 
       if (customTemplate) {
         return customTemplate
@@ -243,7 +249,7 @@ export function printVouchers(
           .replace(/\{\{price\}\}/g, escapeHtml(voucher.price || ""))
           .replace(/\{\{profile\}\}/g, escapeHtml(voucher.profile))
           .replace(/\{\{dnsname\}\}/g, escapeHtml(dnsName || "hotspot.local"))
-          .replace(/\{\{qrcode\}\}/g, showQr ? qrImg : "")
+          .replace(/\{\{qrcode\}\}/g, qrImg)
           .replace(/\{\{num\}\}/g, String(idx + 1));
       }
 
@@ -253,7 +259,7 @@ export function printVouchers(
           showQr
             ? `
           <div class="qr-section">
-            <img src="https://api.qrserver.com/v1/create-qr-code/?size=40x40&data=${encodeURIComponent(loginUrl)}" alt="QR" />
+            ${qrSvg}
           </div>
         `
             : ""
@@ -312,9 +318,16 @@ export function printVouchers(
         .voucher-card .qr-section {
           flex-shrink: 0;
         }
-        .voucher-card .qr-section img {
+        .voucher-card .qr-section img,
+        .voucher-card .qr-section svg {
           width: 12mm;
           height: 12mm;
+          display: block;
+        }
+        .qrcode svg {
+          width: 100%;
+          height: 100%;
+          display: block;
         }
         .voucher-card .info-section {
           flex: 1;
