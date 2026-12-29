@@ -117,6 +117,98 @@ function getSavedLogoUrl(): string {
   }
 }
 
+function waitForImages(doc: Document, timeoutMs = 1500): Promise<void> {
+  const images = Array.from(doc.images || []).filter((img) => !img.complete);
+  if (images.length === 0) return Promise.resolve();
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = () => {
+      if (!settled) {
+        settled = true;
+        resolve();
+      }
+    };
+    const timer = window.setTimeout(done, timeoutMs);
+    let remaining = images.length;
+    const onOne = () => {
+      remaining -= 1;
+      if (remaining <= 0) {
+        window.clearTimeout(timer);
+        done();
+      }
+    };
+    images.forEach((img) => {
+      img.addEventListener("load", onOne, { once: true });
+      img.addEventListener("error", onOne, { once: true });
+    });
+  });
+}
+
+/**
+ * Print an HTML document using a hidden iframe (avoids browser popup blockers
+ * even when called after async operations like fetch).
+ */
+export function printHtmlDocument(html: string, title?: string) {
+  const iframe = document.createElement("iframe");
+  iframe.setAttribute("aria-hidden", "true");
+  iframe.style.position = "fixed";
+  iframe.style.right = "0";
+  iframe.style.bottom = "0";
+  iframe.style.width = "0";
+  iframe.style.height = "0";
+  iframe.style.border = "0";
+  iframe.style.visibility = "hidden";
+  document.body.appendChild(iframe);
+
+  const win = iframe.contentWindow;
+  const doc = iframe.contentDocument || win?.document;
+
+  if (!win || !doc) {
+    iframe.remove();
+    const fallbackWin = window.open("", "_blank");
+    if (!fallbackWin) {
+      alert("Please allow popups for printing");
+      return;
+    }
+    fallbackWin.document.write(html);
+    fallbackWin.document.close();
+    fallbackWin.focus();
+    fallbackWin.print();
+    return;
+  }
+
+  let printed = false;
+  const prevTitle = document.title;
+  const cleanup = () => {
+    document.title = prevTitle;
+    if (iframe.parentNode) {
+      iframe.parentNode.removeChild(iframe);
+    }
+  };
+
+  const triggerPrint = () => {
+    if (printed) return;
+    printed = true;
+    void waitForImages(doc).then(() => {
+      if (title) {
+        document.title = title;
+      }
+      win.onafterprint = cleanup;
+      win.focus();
+      win.print();
+      window.setTimeout(cleanup, 60000);
+    });
+  };
+
+  iframe.onload = triggerPrint;
+  doc.open();
+  doc.write(html);
+  doc.close();
+
+  window.setTimeout(triggerPrint, 150);
+}
+
 /**
  * Print vouchers directly using browser print dialog
  * Layout: 5 columns x 8 rows = 40 vouchers per A4 page (or saved custom template)
@@ -128,12 +220,6 @@ export function printVouchers(
   const { routerName, dnsName = "", showQr = false, templateKey = "default" } =
     options;
   const fileName = generateFileName(routerName);
-
-  const printWindow = window.open("", "_blank");
-  if (!printWindow) {
-    alert("Please allow popups for printing");
-    return;
-  }
 
   const customTemplate = getSavedCustomTemplate(templateKey);
   const logoUrl = getSavedLogoUrl();
@@ -185,7 +271,7 @@ export function printVouchers(
     })
     .join("");
 
-  printWindow.document.write(`
+  const html = `
     <!DOCTYPE html>
     <html>
     <head>
@@ -267,18 +353,10 @@ export function printVouchers(
       <div class="vouchers-grid">
         ${vouchersHtml}
       </div>
-      <script>
-        window.onload = function() {
-          window.print();
-          window.onafterprint = function() {
-            window.close();
-          };
-        };
-      </script>
     </body>
     </html>
-  `);
-  printWindow.document.close();
+  `;
+  printHtmlDocument(html, fileName);
 }
 
 /**

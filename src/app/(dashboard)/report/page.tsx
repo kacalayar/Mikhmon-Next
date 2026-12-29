@@ -17,6 +17,7 @@ import {
 import { toast } from "sonner";
 import { DataTable } from "@/components/ui/data-table";
 import { DataTableColumnHeader } from "@/components/ui/data-table-column-header";
+import { printHtmlDocument } from "@/components/print";
 import { escapeHtml } from "@/lib/utils";
 
 interface SaleRecord {
@@ -136,11 +137,6 @@ export default function ReportPage() {
   );
 
   function printReport() {
-    const win = window.open("", "_blank");
-    if (!win) {
-      toast.error("Please allow popups to print");
-      return;
-    }
     const rowsHtml = sales
       .map(
         (s, i) => `<tr>
@@ -154,16 +150,15 @@ export default function ReportPage() {
         </tr>`,
       )
       .join("");
-    win.document.write(`<!DOCTYPE html><html><head><title>Selling Report</title>
+    const html = `<!DOCTYPE html><html><head><title>Selling Report</title>
       <style>body{font-family:Arial,sans-serif;font-size:12px;padding:16px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #ccc;padding:6px;text-align:left}h2{margin-bottom:8px}</style>
       </head><body>
       <h2>Selling Report ${escapeHtml(monthFull[parseInt(monthIdx)])} ${escapeHtml(year)}</h2>
       <p>Total: Rp ${totalPrice.toLocaleString()} (${sales.length} records)</p>
       <table><thead><tr><th>Nr</th><th>Date</th><th>Time</th><th>Username</th><th>Profile</th><th>Comment</th><th style="text-align:right">Price</th></tr></thead>
       <tbody>${rowsHtml}</tbody></table>
-      <script>window.onload=function(){window.print();}</script>
-      </body></html>`);
-    win.document.close();
+      </body></html>`;
+    printHtmlDocument(html, "Selling Report");
   }
 
   function exportToCSV() {

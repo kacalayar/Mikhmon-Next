@@ -1,5 +1,6 @@
 export {
   VoucherCard,
+  printHtmlDocument,
   printVouchers,
   printVouchersBluetooth,
   shareVoucherWhatsApp,
